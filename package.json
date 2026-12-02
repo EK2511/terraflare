@@ -1,0 +1,8 @@
+{
+  "name": "terraflare",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TerraFlare backend (Node, no dependencies) serving the Flutter web build",
+  "scripts": { "start": "node backend/server.js" },
+  "engines": { "node": ">=20" }
+}
