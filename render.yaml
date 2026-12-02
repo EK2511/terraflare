@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: terraflare
+    runtime: node
+    plan: free
+    buildCommand: echo "no build step"
+    startCommand: node backend/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: development
+      - key: NODE_VERSION
+        value: "22"
