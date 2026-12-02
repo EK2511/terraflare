@@ -9,13 +9,23 @@ const fs = require('fs');
 const assert = require('assert');
 const DB = path.join(os.tmpdir(), 'tf-p3-' + Date.now() + '.json');
 const BACKUP_DIR = path.join(os.tmpdir(), 'tf-p3-backups-' + Date.now());
+const http = require('http');
 const PORT = 8098, B = `http://localhost:${PORT}/api`;
+const GEOPORT = 8109;
 async function call(method, p, body, token) {
   const r = await fetch(B + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, data: await r.json() };
 }
 (async () => {
-  const srv = spawn('node', [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT, DB_FILE: DB, BACKUP_DIR }, stdio: 'ignore' });
+  // Geocoder stub: Nominatim-shaped responses; lat 31.0 simulates a geocoder failure.
+  const geo = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (Number(u.searchParams.get('lat')) === 31.0) { res.writeHead(500); res.end('{}'); return; }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ address: { city: 'برج العرب', state: 'الإسكندرية' } }));
+  });
+  await new Promise((r) => geo.listen(GEOPORT, r));
+  const srv = spawn('node', [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT, DB_FILE: DB, BACKUP_DIR, TF_REVERSE_GEOCODE_URL: `http://127.0.0.1:${GEOPORT}/reverse` }, stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 700));
   try {
     const login = async (email, password) => { const r = await call('POST', '/auth/login', { email, password }); assert.equal(r.status, 200, email); return r.data.token; };
@@ -287,7 +297,8 @@ async function call(method, p, body, token) {
     assert.ok(!r.data.estimate.items.some((x) => x.type === 'خزانات مياه'), 'no risk-based water without risk');
 
     r = await call('GET', '/places/nearest?lat=29.9602&lon=31.2569', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place.name, 'المعادي، القاهرة');
-    r = await call('GET', '/places/nearest?lat=31.2&lon=29.9', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place, null, 'no fake nearest place far from coverage');
+    r = await call('GET', '/places/nearest?lat=31.2&lon=29.9', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place.name, 'برج العرب، الإسكندرية', 'far from coverage: reverse-geocoded real name'); assert.equal(r.data.place.geocoded, true);
+    r = await call('GET', '/places/nearest?lat=31.0&lon=29.0', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place, null, 'geocoder failure -> no invented name');
     assert.equal((await call('GET', '/places/nearest?lat=abc&lon=1', null, citizen)).status, 400);
     // input hardening: async handler errors must not crash the server, text fields are typed and capped
     assert.equal((await call('POST', '/auth/otp', {}, null)).status, 400);
@@ -299,6 +310,6 @@ async function call(method, p, body, token) {
 
     console.log('PHASE THREE API TESTS PASSED: agency summary/coordination/fulfillment/report, role change + session drop, settings validation, backups, audit, firms egypt, push tokens, requirements estimator rules');
   } catch (e) { console.error('FAIL', e); process.exitCode = 1; }
-  srv.kill(); try { fs.unlinkSync(DB); } catch (_) {}
+  srv.kill(); geo.close(); try { fs.unlinkSync(DB); } catch (_) {}
   try { fs.rmSync(BACKUP_DIR, { recursive: true, force: true }); } catch (_) {}
 })();

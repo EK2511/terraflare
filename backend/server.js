@@ -606,12 +606,37 @@ function taskAccess(c) {
 }
 const PLACES=[['المعادي، القاهرة',29.9602,31.2569],['المعادي الجديدة',29.9540,31.2790],['معادي السرايات',29.9690,31.2580],['مدينة نصر، القاهرة',30.0561,31.3300],['مصر الجديدة',30.0875,31.3225],['التجمع الخامس',30.0074,31.4913],['الزمالك',30.0626,31.2197],['وسط البلد',30.0444,31.2357],['حلوان',29.8414,31.3341],['شبرا',30.1114,31.2455],['الجيزة',30.0131,31.2089],['الدقي',30.0383,31.2123],['المهندسين',30.0566,31.2000],['6 أكتوبر',29.9285,30.9188],['الشيخ زايد',30.0131,30.9876],['العبور',30.2285,31.4780],['الشروق',30.1244,31.6170],['الرحاب',30.0600,31.4900]];
 route('GET','/api/places',[],(c)=>{const q=String((c.query&&c.query.q)||'').trim();const hits=q?PLACES.filter((x)=>x[0].includes(q)):[];send(c.res,200,{places:hits.slice(0,8).map((x)=>({name:x[0],lat:x[1],lon:x[2]}))})});
-route('GET','/api/places/nearest',[],(c)=>{
+// Reverse-geocode fallback for the citizen header: only names the geocoder
+// actually returns are ever shown; failures and cache misses stay null.
+// Nominatim by default; TF_REVERSE_GEOCODE_URL points tests at a stub.
+const GEOCODE_URL = process.env.TF_REVERSE_GEOCODE_URL || 'https://nominatim.openstreetmap.org/reverse';
+const geoCache = new Map(); // rounded coords -> name|null; keeps request volume low
+async function reverseGeocodeName(lat, lon) {
+  const key = lat.toFixed(2) + ',' + lon.toFixed(2);
+  if (geoCache.has(key)) return geoCache.get(key);
+  let name = null;
+  try {
+    const u = GEOCODE_URL + '?format=jsonv2&accept-language=ar&lat=' + lat + '&lon=' + lon;
+    const r = await fetch(u, { headers: { 'User-Agent': 'TerraFlare/1.0 (wildfire response app)', 'Accept': 'application/json' }, signal: AbortSignal.timeout(6000) });
+    if (r.ok) {
+      const j = await r.json();
+      const a = (j && j.address) || {};
+      const local = a.suburb || a.neighbourhood || a.city_district || a.quarter || a.town || a.village || a.city || a.county || null;
+      const region = a.state || a.province || null;
+      name = local && region && local !== region ? local + '، ' + region : (local || region || null);
+    }
+  } catch (e) { /* geocoder unreachable: name stays null */ }
+  geoCache.set(key, name);
+  return name;
+}
+route('GET','/api/places/nearest',[],async (c)=>{
   const lat=Number(c.query.lat),lon=Number(c.query.lon);
   need(c.query.lat!==undefined&&c.query.lon!==undefined&&Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180,400,'إحداثيات الموقع غير صالحة');
   const R=6371,rad=(x)=>x*Math.PI/180;let best=null;
   for(const x of PLACES){const dLat=rad(x[1]-lat),dLon=rad(x[2]-lon);const h=Math.sin(dLat/2)**2+Math.cos(rad(lat))*Math.cos(rad(x[1]))*Math.sin(dLon/2)**2;const km=2*R*Math.asin(Math.sqrt(h));if(!best||km<best.km)best={name:x[0],km};}
-  send(c.res,200,{place:best&&best.km<=20?{name:best.name,distanceKm:Math.round(best.km*10)/10}:null});
+  if (best && best.km <= 20) return send(c.res,200,{place:{name:best.name,distanceKm:Math.round(best.km*10)/10}});
+  const name = await reverseGeocodeName(lat, lon);
+  send(c.res,200,{place:name?{name,geocoded:true}:null});
 });
 route('GET','/api/areas',[],(c)=>send(c.res,200,{areas:c.user.savedAreas||[]}));
 route('POST','/api/areas',[],(c)=>{need(typeof c.body.name==='string'&&c.body.name.trim(),400,'اسم المنطقة مطلوب');need(c.body.name.trim().length<=100,400,'اسم المنطقة طويل');c.user.savedAreas=c.user.savedAreas||[];const area={id:id('AREA'),name:c.body.name.trim()};c.user.savedAreas.push(area);save();send(c.res,201,{area})});

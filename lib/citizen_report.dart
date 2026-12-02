@@ -333,8 +333,10 @@ class CitizenHome extends StatefulWidget {
 }
 
 class _CitizenHomeState extends State<CitizenHome> {
-  /// Header place: nearest covered place to the real device position (only when the
-  /// user already allowed location), else the account's first saved area, else غير متاح.
+  /// Header place: with location permission, the nearest covered place within 20 km,
+  /// else the backend reverse-geocodes the real coordinates to an area/city name.
+  /// Without permission it falls back to the account's first saved area.
+  /// Only when none of those yields a real name: غير متاح. Never a hardcoded city.
   String place = '';
   @override
   void initState() {
@@ -346,15 +348,18 @@ class _CitizenHomeState extends State<CitizenHome> {
     String? name;
     try {
       final prefs = await SharedPreferences.getInstance();
+      var triedLive = false;
       if (prefs.getBool('tf.loc.granted') ?? false) {
         final p = await perm.currentPosition();
         if (p != null) {
+          triedLive = true;
+          // Backend: nearest covered place, else real reverse geocode, else null.
           final d = await Api.call('GET', '/places/nearest?lat=${p[0]}&lon=${p[1]}');
           final pl = d['place'];
-          name = pl is Map ? '${pl['name']}' : 'خارج المناطق المغطاة';
+          if (pl is Map) name = '${pl['name']}';
         }
       }
-      if (name == null) {
+      if (name == null && !triedLive) {
         final d = await Api.call('GET', '/areas');
         final a = ((d['areas'] as List?) ?? const []);
         if (a.isNotEmpty) name = '${(a.first as Map)['name']}';

@@ -22,8 +22,10 @@ Future<String> requestLocationPermission() {
 
 Future<String> requestNotificationPermission() async {
   try {
-    final r = (await web.Notification.requestPermission().toDart).toDart;
-    return r == 'granted' ? 'granted' : (r == 'denied' ? 'denied' : 'denied');
+    // Some browsers leave the prompt pending indefinitely; never trap the flow.
+    final r = await web.Notification.requestPermission().toDart.timeout(const Duration(seconds: 25), onTimeout: () => 'denied'.toJS);
+    final v = r.toDart;
+    return v == 'granted' ? 'granted' : 'denied';
   } catch (_) {
     return 'unsupported';
   }

@@ -156,20 +156,14 @@ class NotificationPermissionScreen extends StatefulWidget {
 }
 
 class _NotificationPermissionState extends State<NotificationPermissionScreen> {
-  String? result;
   bool busy = false;
   Future<void> enable() async {
     setState(() => busy = true);
+    // Whatever the browser answers (granted, denied, unsupported, or a prompt
+    // the user ignores until timeout), the first-run flow must move on.
     final r = await perm.requestNotificationPermission();
     if (!mounted) return;
-    if (r == 'granted') {
-      Navigator.of(context).pop('granted');
-    } else {
-      setState(() {
-        result = r;
-        busy = false;
-      });
-    }
+    Navigator.of(context).pop(r);
   }
 
   @override
@@ -177,9 +171,7 @@ class _NotificationPermissionState extends State<NotificationPermissionScreen> {
     icon: Icons.notifications_none,
     title: 'فعّل الإشعارات',
     subtitle: 'التنبيهات الحرجة لازم توصلك فورًا.',
-    note: result == null
-        ? 'الإشعارات هنا جوه التطبيق بس. الإشعارات الفورية على الجهاز مش متاحة في النسخة دي.'
-        : (result == 'denied' ? 'الإذن مرفوض. تقدر تغيّره من إعدادات المتصفح.' : 'الجهاز ده مش بيدعم إشعارات النظام من التطبيق.'),
+    note: 'الإشعارات هنا جوه التطبيق بس. الإشعارات الفورية على الجهاز مش متاحة في النسخة دي.',
     primary: busy ? 'جارٍ الطلب...' : 'تفعيل',
     onPrimary: busy ? null : enable,
     secondary: 'لاحقًا',
