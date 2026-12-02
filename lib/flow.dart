@@ -32,6 +32,16 @@ class AppFlow extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// After logout: show the role picker, with the welcome screen (create account /
+  /// login) underneath it so Back returns there instead of leaving the app.
+  void toRolePicker() {
+    history
+      ..clear()
+      ..add(const Loc('shared', 4));
+    loc = const Loc('shared', 11);
+    notifyListeners();
+  }
+
   void back() {
     if (history.isNotEmpty) {
       loc = history.removeLast();

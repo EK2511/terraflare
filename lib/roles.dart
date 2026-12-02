@@ -358,8 +358,7 @@ class _RoleHomeState extends State<RoleHome> {
             return;
           }
           await Api.logout();
-          widget.flow.history.clear();
-          widget.flow.go(const Loc('shared', 11), push: false);
+          widget.flow.toRolePicker();
         },
       ),
     ];

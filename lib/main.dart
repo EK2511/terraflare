@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'flow.dart';
@@ -91,7 +92,7 @@ class _SessionBootstrapState extends State<SessionBootstrap> {
           onAction: () => setState(() {
             idleOut = false;
             _lastTouch = DateTime.now();
-            widget.flow.loc = const Loc('shared', 11);
+            widget.flow.toRolePicker();
           }),
         );
       }
@@ -125,7 +126,7 @@ class _SessionBootstrapState extends State<SessionBootstrap> {
                       onPressed: () async {
                         await Api.logout();
                         if (mounted) {
-                          widget.flow.loc = const Loc('shared', 11);
+                          widget.flow.toRolePicker();
                           setState(() {
                             abandoned = true;
                           });
@@ -145,7 +146,7 @@ class _SessionBootstrapState extends State<SessionBootstrap> {
           onLogin: () => setState(() {
             endedAck = true;
             Api.sessionEnded = false;
-            widget.flow.loc = const Loc('shared', 11);
+            widget.flow.toRolePicker();
           }),
         );
       }
@@ -170,10 +171,14 @@ class TerraFlareApp extends StatelessWidget {
     ],
     supportedLocales: const [Locale('ar', 'EG')],
     builder: (c, w) {
-      // Design frames reserve a 47px status-bar band; keep that offset where the
-      // platform reports a smaller (or no) top inset, e.g. web.
+      // Design frames draw a 47px status bar. Native apps have a real status bar there,
+      // so keep at least 47. A browser has no status bar inside the page (the browser
+      // chrome sits above it), so a phone browser only gets a small inset; the desktop
+      // phone-frame preview (index.html adds ?frame=1) keeps the 47px band.
       final mq = MediaQuery.of(c);
-      final top = mq.padding.top < 47 ? 47.0 : mq.padding.top;
+      final inFrame = kIsWeb && Uri.base.queryParameters['frame'] == '1';
+      final floor = !kIsWeb || inFrame ? 47.0 : 16.0;
+      final top = mq.padding.top < floor ? floor : mq.padding.top;
       return MediaQuery(
         data: mq.copyWith(padding: mq.padding.copyWith(top: top), viewPadding: mq.viewPadding.copyWith(top: top < mq.viewPadding.top ? mq.viewPadding.top : top)),
         child: Directionality(textDirection: TextDirection.rtl, child: w!),

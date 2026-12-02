@@ -173,8 +173,7 @@ class _EmsHomeState extends State<EmsHome> {
   int selected = 0;
   Future<void> logout() async {
     await Api.logout();
-    widget.flow.history.clear();
-    widget.flow.go(const Loc('shared', 11), push: false);
+    widget.flow.toRolePicker();
   }
 
   @override

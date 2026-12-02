@@ -8,6 +8,7 @@ import 'package:terraflare/api.dart';
 import 'package:terraflare/flow.dart';
 import 'package:terraflare/roles.dart';
 import 'package:terraflare/main.dart';
+import 'package:terraflare/design.dart' show GradientButton;
 
 const _json = {'content-type': 'application/json; charset=utf-8'};
 
@@ -89,15 +90,15 @@ void main() {
     await toCitizen(tester);
     await tester.enterText(find.byType(TextFormField).at(0), '01012344821');
     await tester.enterText(find.byType(TextFormField).at(1), 'Wrong#123');
-    await tester.ensureVisible(find.text('دخول'));
-    await tester.runAsync(() async { await tester.tap(find.text('دخول')); await Future<void>.delayed(const Duration(milliseconds: 200)); });
+    await tester.ensureVisible(find.descendant(of: find.byType(GradientButton), matching: find.text('تسجيل الدخول')));
+    await tester.runAsync(() async { await tester.tap(find.descendant(of: find.byType(GradientButton), matching: find.text('تسجيل الدخول'))); await Future<void>.delayed(const Duration(milliseconds: 200)); });
     await tester.pump();
     expect(find.text('تعذّر تسجيل الدخول'), findsWidgets);
     await tester.tap(find.text('حاول تاني'));
     await tester.pump();
     await tester.enterText(find.byType(TextFormField).at(1), 'Citizen#1234');
-    await tester.ensureVisible(find.text('دخول'));
-    await tester.runAsync(() async { await tester.tap(find.text('دخول')); await Future<void>.delayed(const Duration(milliseconds: 200)); });
+    await tester.ensureVisible(find.descendant(of: find.byType(GradientButton), matching: find.text('تسجيل الدخول')));
+    await tester.runAsync(() async { await tester.tap(find.descendant(of: find.byType(GradientButton), matching: find.text('تسجيل الدخول'))); await Future<void>.delayed(const Duration(milliseconds: 200)); });
     await tester.pumpAndSettle();
     expect(find.text('تم تسجيل الدخول'), findsOneWidget);
     await tester.runAsync(() async { await tester.tap(find.text('ابدأ')); await Future<void>.delayed(const Duration(milliseconds: 200)); });
@@ -122,7 +123,7 @@ void main() {
     await tester.runAsync(() async { await tester.tap(find.text('حفظ')); await Future<void>.delayed(const Duration(milliseconds: 300)); });
     await tester.pumpAndSettle();
     expect(find.text('تم تغيير كلمة السر'), findsOneWidget);
-    await tester.runAsync(() async { await tester.tap(find.text('دخول')); await Future<void>.delayed(const Duration(milliseconds: 200)); });
+    await tester.runAsync(() async { await tester.tap(find.descendant(of: find.byType(GradientButton), matching: find.text('تسجيل الدخول'))); await Future<void>.delayed(const Duration(milliseconds: 200)); });
     await tester.pumpAndSettle();
     expect(find.text('تسجيل الدخول'), findsWidgets);
   });

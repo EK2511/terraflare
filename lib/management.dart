@@ -27,8 +27,7 @@ class _ManagementHomeState extends State<ManagementHome> {
   Future<void> logout() async {
     if (!await confirm(context, 'تسجيل الخروج', 'إنهاء الجلسة على هذا الجهاز؟')) return;
     await Api.logout();
-    widget.flow.history.clear();
-    widget.flow.go(const Loc('shared', 11), push: false);
+    widget.flow.toRolePicker();
   }
 
   @override

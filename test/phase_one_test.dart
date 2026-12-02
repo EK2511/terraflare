@@ -10,6 +10,7 @@ import 'package:terraflare/api.dart';
 import 'package:terraflare/auth.dart';
 import 'package:terraflare/flow.dart';
 import 'package:terraflare/main.dart';
+import 'package:terraflare/design.dart' show GradientButton;
 import 'package:terraflare/roles.dart';
 
 void main() {
@@ -86,13 +87,28 @@ void main() {
     expect(tester.widgetList<TextField>(find.byType(TextField)).first.textDirection, TextDirection.rtl);
     await tester.ensureVisible(find.text('إرسال الكود')); await tester.pump(); expect(tester.takeException(), isNull);
   });
+  testWidgets('after logout, Back from the role picker returns to the welcome screen (create account / login)', (tester) async {
+    tester.view.physicalSize = const Size(390, 844); tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
+    final f = AppFlow()..go(const Loc('citizen', 0));
+    f.toRolePicker();
+    await tester.pumpWidget(TerraFlareApp(f)); await tester.pumpAndSettle();
+    expect(find.text('تحديد الصلاحية'), findsOneWidget);
+    await tester.tap(find.text('المواطن')); await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute(); await tester.pumpAndSettle();
+    expect(find.text('تحديد الصلاحية'), findsOneWidget);
+    await tester.binding.handlePopRoute(); await tester.pumpAndSettle();
+    expect('${f.loc.sec}/${f.loc.i} ${f.history.length}', 'shared/4 0');
+    expect(find.text('إنشاء حساب'), findsWidgets);
+    expect(find.descendant(of: find.byType(GradientButton), matching: find.text('إنشاء حساب')), findsOneWidget);
+  });
   testWidgets('finder-based login opens the native authenticated role', (tester) async {
     Api.client = MockClient((r) async => http.Response(jsonEncode({'token': 't', 'user': {'role': 'citizen', 'name': 'Test'}}), 200));
     final f = AppFlow()..loc = const Loc('shared', 11);
     await tester.pumpWidget(TerraFlareApp(f)); await tester.pumpAndSettle();
     await tester.tap(find.text('المواطن')); await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), '01012344821'); await tester.enterText(find.byType(TextFormField).at(1), 'Citizen#1234');
-    await tester.ensureVisible(find.text('دخول')); await tester.runAsync(() async { await tester.tap(find.text('دخول')); await Future<void>.delayed(const Duration(milliseconds: 250)); }); await tester.pumpAndSettle();
+    await tester.ensureVisible(find.descendant(of: find.byType(GradientButton), matching: find.text('تسجيل الدخول'))); await tester.runAsync(() async { await tester.tap(find.descendant(of: find.byType(GradientButton), matching: find.text('تسجيل الدخول'))); await Future<void>.delayed(const Duration(milliseconds: 250)); }); await tester.pumpAndSettle();
     expect(find.text('تم تسجيل الدخول'), findsOneWidget);
     await tester.runAsync(() async { await tester.tap(find.text('ابدأ')); await Future<void>.delayed(const Duration(milliseconds: 250)); }); await tester.pumpAndSettle();
     expect(f.loc, const Loc('citizen', 0));

@@ -50,7 +50,7 @@ class SessionEndedScreen extends StatelessWidget {
                     const SizedBox(height: 10),
                     const Text('سجّل دخول تاني للمتابعة', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Tf.muted)),
                     const Spacer(flex: 5),
-                    GradientButton('دخول', onLogin),
+                    GradientButton('تسجيل الدخول', onLogin),
                   ],
                 ),
               ),

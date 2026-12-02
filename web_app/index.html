@@ -30,6 +30,11 @@
   </style>
 </head>
 <body>
-  <iframe id="tf_frame" src="app.html" title="TerraFlare"></iframe>
+  <iframe id="tf_frame" title="TerraFlare"></iframe>
+  <script>
+    // Desktop preview: tell the app it runs inside the drawn phone frame (keeps the status-bar band).
+    if (window.matchMedia('(min-width: 600px)').matches) document.getElementById('tf_frame').src = 'app.html?frame=1';
+    else document.getElementById('tf_frame').src = 'app.html';
+  </script>
 </body>
 </html>

@@ -143,7 +143,7 @@ class _AuthScreenState extends State<AuthScreen> {
           glow: coded,
           title: role == 'officer' ? 'تمت الموافقة على حسابك' : role == 'firefighters' ? 'تم تفعيل حساب الفريق' : role == 'ems' ? 'تمت الموافقة على فريقك' : 'تم تفعيل حساب ${roleNames[role]!}',
           subtitle: role == 'officer' ? 'تقدر تدخل بصلاحيات مسؤول الحوادث' : role == 'firefighters' ? '${u['name']} جاهز لاستلام المهام' : role == 'ems' ? 'تقدر تسجل دخول دلوقتي' : (org.isEmpty ? 'الحساب جاهز' : '$org جاهزة'),
-          actionLabel: role == 'officer' || role == 'ems' ? 'تسجيل الدخول' : 'دخول',
+          actionLabel: 'تسجيل الدخول',
           onAction: () {
             Navigator.of(ctx).pop();
             enter();
@@ -661,7 +661,7 @@ class _AuthScreenState extends State<AuthScreen> {
         glow: role == 'officer',
         title: 'تم تغيير كلمة السر',
         subtitle: role == 'agency' ? 'سجل دخول حساب جهتك بكلمة السر الجديدة' : 'سجّل دخول بالكلمة الجديدة',
-        actionLabel: 'دخول',
+        actionLabel: 'تسجيل الدخول',
         onAction: () {
           Navigator.of(ctx).pop();
           open('login');
@@ -1142,7 +1142,7 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
       ]);
       bottomW = [
-        action('دخول', () => run(login)),
+        action('تسجيل الدخول', () => run(login)),
         _providerRow(),
         const SizedBox(height: 10),
         OutlinedButton(
@@ -1154,7 +1154,7 @@ class _AuthScreenState extends State<AuthScreen> {
     } else if (page == 'login') {
       contents.addAll([
         if (coded) Center(child: _logo(84)),
-        heading(role == 'officer' ? 'تسجيل الدخول' : teamy ? 'دخول الفريق' : 'دخول ${roleNames[role]}', role == 'officer' ? 'دخول خاص بالمسؤولين المعتمدين فقط' : ''),
+        heading('تسجيل الدخول', role == 'officer' ? 'دخول خاص بالمسؤولين المعتمدين فقط' : ''),
         if (role == 'agency') Center(child: _logo(84)),
         field(
           'identifier',
@@ -1190,7 +1190,7 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
       ]);
       bottomW = [
-        action('دخول', () => run(login)),
+        action('تسجيل الدخول', () => run(login)),
         if (role != 'admin')
           TextButton(
             onPressed: busy ? null : () => open('register'),
@@ -1474,7 +1474,7 @@ class _AuthScreenState extends State<AuthScreen> {
         const Text('بعد 5 محاولات فاشلة، وتم تسجيل الحدث في التدقيق', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Tf.muted, height: 1.6)),
       ]);
       bottomW = [
-        action('رجوع للدخول', () => setState(() { page = 'login'; error = null; failLeft = null; })),
+        action('رجوع لتسجيل الدخول', () => setState(() { page = 'login'; error = null; failLeft = null; })),
       ];
     } else if (page == 'loginFail') {
       _barTitle = role == 'officer' ? 'تسجيل الدخول' : '';
@@ -1538,7 +1538,7 @@ class _AuthScreenState extends State<AuthScreen> {
         action(role == 'agency' ? 'إرسال رابط الاستعادة' : 'إرسال الكود', () => run(sendOtp)),
         if (role == 'agency') ...[
           const SizedBox(height: 10),
-          QuietButton('رجوع للدخول', () => open('login'), light: true, outlined: true),
+          QuietButton('رجوع لتسجيل الدخول', () => open('login'), light: true, outlined: true),
         ],
       ];
     } else if (page == 'resetDone') {
@@ -1552,7 +1552,7 @@ class _AuthScreenState extends State<AuthScreen> {
       bottomW = [
         action('إدخال الكود', () => open('resetOtp')),
         const SizedBox(height: 10),
-        QuietButton('رجوع للدخول', () => open('login'), light: true, outlined: true),
+        QuietButton('رجوع لتسجيل الدخول', () => open('login'), light: true, outlined: true),
       ];
     } else if (page == 'newPassword') {
       contents.addAll([
@@ -1589,7 +1589,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 ok: true,
                 title: 'تم تغيير كلمة السر',
                 subtitle: role == 'agency' ? 'سجل دخول حساب جهتك بكلمة السر الجديدة' : 'سجّل دخول بالكلمة الجديدة',
-                actionLabel: 'دخول',
+                actionLabel: 'تسجيل الدخول',
                 onAction: () {
                   Navigator.of(ctx).pop();
                   open('login');

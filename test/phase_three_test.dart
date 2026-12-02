@@ -119,6 +119,6 @@ void main(){
   Api.token='old';Api.user={'id':'u','role':'citizen','name':'x'};Api.sessionEnded=false;
   await tester.pumpWidget(TerraFlareApp(AppFlow(),restoreSession:true));await tester.pumpAndSettle();
   expect(find.text('انتهت الجلسة'),findsOneWidget);expect(Api.user,isNull);
-  await tester.tap(find.text('دخول'));await tester.pumpAndSettle();expect(find.text('تحديد الصلاحية'),findsOneWidget);expect(tester.takeException(),isNull);
+  await tester.tap(find.text('تسجيل الدخول'));await tester.pumpAndSettle();expect(find.text('تحديد الصلاحية'),findsOneWidget);expect(tester.takeException(),isNull);
  });
 }
