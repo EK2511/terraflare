@@ -668,7 +668,11 @@ class RealMapTiles extends StatelessWidget {
   final List<double>? routeFrom;
   /// Optional hotspot blobs with labels (forecast map).
   final List<MapBlob> blobs;
-  const RealMapTiles({super.key, this.lat, this.lon, this.severity, this.zoom = 15, this.polygon, this.footprint = false, this.routeFrom, this.blobs = const []});
+  /// Free (user-driven) view: centre on [viewLat],[viewLon] at exactly [zoom] instead of
+  /// fitting the boundary; the marker and footprint stay at their own coordinates.
+  final bool free;
+  final double? viewLat, viewLon;
+  const RealMapTiles({super.key, this.lat, this.lon, this.severity, this.zoom = 15, this.polygon, this.footprint = false, this.routeFrom, this.blobs = const [], this.free = false, this.viewLat, this.viewLon});
   @override
   Widget build(BuildContext context) {
     var la = lat ?? 30.0444, lo = lon ?? 31.2357; // default: central Cairo
@@ -679,7 +683,10 @@ class RealMapTiles extends StatelessWidget {
       poly = [[lat!, lon!], [rf[0], rf[1]], [lat!, lon!]];
     }
     if (poly == null && footprint && lat != null && lon != null) poly = _footprint(lat!, lon!);
-    if (poly != null) {
+    if (free) {
+      la = viewLat ?? la;
+      lo = viewLon ?? lo;
+    } else if (poly != null) {
       la = (poly.map((p) => p[0]).reduce(math.min) + poly.map((p) => p[0]).reduce(math.max)) / 2;
       lo = (poly.map((p) => p[1]).reduce(math.min) + poly.map((p) => p[1]).reduce(math.max)) / 2;
     }
@@ -692,7 +699,7 @@ class RealMapTiles extends StatelessWidget {
       final w = bc.maxWidth.isFinite ? bc.maxWidth : 390.0;
       final h = bc.maxHeight.isFinite ? bc.maxHeight : 148.0;
       var zoom = this.zoom;
-      if (poly != null) {
+      if (poly != null && !free) {
         double mx(double lon) => (lon + 180) / 360;
         double my(double lat) => (1 - math.log(math.tan(lat * math.pi / 180) + 1 / math.cos(lat * math.pi / 180)) / math.pi) / 2;
         final dx = (poly.map((p) => mx(p[1])).reduce(math.max) - poly.map((p) => mx(p[1])).reduce(math.min)).abs();
@@ -755,19 +762,26 @@ class RealMapTiles extends StatelessWidget {
         )));
       }
       if (blobs.isEmpty && (poly == null || footprint)) {
-      children.add(Center(
-        child: Container(
+      Offset? at;
+      if (free && lat != null && lon != null) {
+        at = Offset(((lon! + 180) / 360 * scale) * 256 - ox, ((1 - math.log(math.tan(lat! * math.pi / 180) + 1 / math.cos(lat! * math.pi / 180)) / math.pi) / 2 * scale) * 256 - oy);
+      }
+      Widget placed(Widget w, double size) => at == null ? Center(child: w) : Positioned(left: at.dx - size / 2, top: at.dy - size / 2, width: size, height: size, child: Center(child: w));
+      children.add(placed(
+        Container(
           width: 92,
           height: 92,
           decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [mc.withValues(alpha: .53), mc.withValues(alpha: 0)])),
         ),
+        92,
       ));
-      children.add(Center(
-        child: Container(
+      children.add(placed(
+        Container(
           width: 14,
           height: 14,
           decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white, border: Border.all(color: mc, width: 3)),
         ),
+        14,
       ));
       }
       children.add(const Positioned(left: 6, bottom: 3, child: Text('© OpenStreetMap', style: TextStyle(color: Color(0x99FFFFFF), fontSize: 8))));

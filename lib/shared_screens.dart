@@ -107,6 +107,8 @@ class _LocationPermissionState extends State<LocationPermissionScreen> {
     final r = await perm.requestLocationPermission();
     if (!mounted) return;
     if (r == 'granted') {
+      (await SharedPreferences.getInstance()).setBool('tf.loc.granted', true);
+      if (!mounted) return;
       Navigator.of(context).pop('granted');
     } else {
       setState(() {

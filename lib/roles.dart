@@ -342,7 +342,7 @@ class _RoleHomeState extends State<RoleHome> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      IncidentList(role: role, own: role == 'citizen', dashboard: true),
+      IncidentList(role: role, own: role == 'citizen', dashboard: true, onAccount: () => setState(() => selected = 4)),
       team
           ? TaskList(role: role)
           : IncidentList(role: role, own: role == 'citizen'),
@@ -406,14 +406,16 @@ class _RoleHomeState extends State<RoleHome> {
 class IncidentList extends StatelessWidget {
   final String role;
   final bool own, dashboard;
+  final VoidCallback? onAccount;
   const IncidentList({
     super.key,
     required this.role,
     this.own = false,
     this.dashboard = false,
+    this.onAccount,
   });
   @override
-  Widget build(BuildContext context) => dashboard && role == 'citizen' ? const CitizenHome() : own && role == 'citizen' ? const CitizenMyReports() : DataPage(
+  Widget build(BuildContext context) => dashboard && role == 'citizen' ? CitizenHome(onAccount: onAccount) : own && role == 'citizen' ? const CitizenMyReports() : DataPage(
     title: dashboard
         ? 'TerraFlare | ${Api.user?['name'] ?? ''}'
         : own

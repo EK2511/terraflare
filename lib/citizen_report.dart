@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'admin_flow.dart' show ResultScreen;
@@ -77,6 +78,7 @@ class _CitizenReportWizardState extends State<CitizenReportWizard> {
       )));
       return;
     }
+    (await SharedPreferences.getInstance()).setBool('tf.loc.granted', true);
     lat.text = p[0].toStringAsFixed(5);
     lon.text = p[1].toStringAsFixed(5);
     if (area.text.trim().isEmpty) area.text = 'موقعي الحالي';
@@ -323,8 +325,44 @@ String _initials(String name) {
   return w.length == 1 ? w.first.characters.first : '${w.first.characters.first}.${w[1].characters.first}';
 }
 
-class CitizenHome extends StatelessWidget {
-  const CitizenHome({super.key});
+class CitizenHome extends StatefulWidget {
+  final VoidCallback? onAccount;
+  const CitizenHome({super.key, this.onAccount});
+  @override
+  State<CitizenHome> createState() => _CitizenHomeState();
+}
+
+class _CitizenHomeState extends State<CitizenHome> {
+  /// Header place: nearest covered place to the real device position (only when the
+  /// user already allowed location), else the account's first saved area, else غير متاح.
+  String place = '';
+  @override
+  void initState() {
+    super.initState();
+    _resolvePlace();
+  }
+
+  Future<void> _resolvePlace() async {
+    String? name;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('tf.loc.granted') ?? false) {
+        final p = await perm.currentPosition();
+        if (p != null) {
+          final d = await Api.call('GET', '/places/nearest?lat=${p[0]}&lon=${p[1]}');
+          final pl = d['place'];
+          name = pl is Map ? '${pl['name']}' : 'خارج المناطق المغطاة';
+        }
+      }
+      if (name == null) {
+        final d = await Api.call('GET', '/areas');
+        final a = ((d['areas'] as List?) ?? const []);
+        if (a.isNotEmpty) name = '${(a.first as Map)['name']}';
+      }
+    } catch (_) {}
+    if (mounted) setState(() => place = name ?? 'الموقع غير متاح');
+  }
+
   @override
   Widget build(BuildContext context) => AgencyScreen(
     root: true,
@@ -333,10 +371,10 @@ class CitizenHome extends StatelessWidget {
     lead: Row(children: [
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير', style: const TextStyle(fontSize: 12, color: Tf.muted)),
-        const Text('القاهرة، مصر', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Tf.ink)),
+        Text(place.isEmpty ? ' ' : place, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Tf.ink)),
       ])),
       const SizedBox(width: 12),
-      CircleAvatar(radius: 22, backgroundColor: const Color(0xFF2F6B57), child: Text(_initials('${Api.user?['name'] ?? 'م'}'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14))),
+      Semantics(button: true, label: 'حسابي', child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.onAccount, child: CircleAvatar(radius: 22, backgroundColor: const Color(0xFF2F6B57), child: Text(_initials('${Api.user?['name'] ?? 'م'}'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14))))),
     ]),
     content: (c, d, r) {
       final items = ((d['incidents'] as List?) ?? []).cast<Map<String, dynamic>>();
@@ -345,7 +383,11 @@ class CitizenHome extends StatelessWidget {
       final mLat = (first?['lat'] as num?)?.toDouble(), mLon = (first?['lon'] as num?)?.toDouble();
       return [
         ClipRRect(borderRadius: BorderRadius.circular(24), child: SizedBox(height: 220, child: Material(child: InkWell(
-          onTap: () => openPage(c, CitizenFullMap(lat: mLat, lon: mLon, footprint: first != null)),
+          onTap: () => openPage(c, CitizenFullMap(lat: mLat, lon: mLon, footprint: first != null, pins: [
+            for (final i in active)
+              if (i['lat'] is num && i['lon'] is num)
+                MapBlob((i['lat'] as num).toDouble(), (i['lon'] as num).toDouble(), const Color(0xFFF0763F), '${i['type'] ?? 'بلاغ'}'),
+          ])),
           child: AbsorbPointer(child: RealMapTiles(lat: mLat, lon: mLon, zoom: 14, footprint: first != null)),
         )))),
         const SizedBox(height: 12),
@@ -405,31 +447,45 @@ class CitizenHome extends StatelessWidget {
 class CitizenFullMap extends StatefulWidget {
   final double? lat, lon;
   final bool footprint;
-  const CitizenFullMap({super.key, this.lat, this.lon, this.footprint = false});
+  /// Active incidents shown as labelled hotspot pins at their real coordinates.
+  final List<MapBlob> pins;
+  const CitizenFullMap({super.key, this.lat, this.lon, this.footprint = false, this.pins = const []});
   @override
   State<CitizenFullMap> createState() => _CitizenFullMapState();
 }
 
 class _CitizenFullMapState extends State<CitizenFullMap> {
   late double lat = widget.lat ?? 30.0444, lon = widget.lon ?? 31.2357;
-  int zoom = 14;
+  double zoomF = 14;
+  double _startZoom = 14;
+  int get zoom => zoomF.round().clamp(5, 18);
   void _pan(Offset d) {
     final mpp = 156543.03392 * math.cos(lat * math.pi / 180) / math.pow(2, zoom);
     setState(() {
-      lat += d.dy * mpp / 110574;
-      lon -= d.dx * mpp / (111320 * math.cos(lat * math.pi / 180));
+      lat = (lat + d.dy * mpp / 110574).clamp(-85.0, 85.0);
+      lon = (lon - d.dx * mpp / (111320 * math.cos(lat * math.pi / 180))).clamp(-180.0, 180.0);
     });
   }
-  void _zoom(int d) => setState(() => zoom = (zoom + d).clamp(5, 18));
+  void _zoom(int d) => setState(() => zoomF = (zoom + d).clamp(5, 18).toDouble());
   @override
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
       backgroundColor: const Color(0xFF211E1A),
       body: Stack(children: [
-        Positioned.fill(child: GestureDetector(
-          onPanUpdate: (d) => _pan(d.delta),
-          child: RealMapTiles(lat: lat, lon: lon, zoom: zoom, footprint: widget.footprint),
+        Positioned.fill(child: Listener(
+          // Mouse wheel / trackpad zoom on web and desktop.
+          onPointerSignal: (e) { if (e is PointerScrollEvent) _zoom(e.scrollDelta.dy < 0 ? 1 : -1); },
+          child: GestureDetector(
+            // Drag to pan, pinch to zoom, double-tap to zoom in.
+            onScaleStart: (_) => _startZoom = zoomF,
+            onScaleUpdate: (d) {
+              if (d.pointerCount > 1) setState(() => zoomF = (_startZoom + math.log(d.scale) / math.ln2).clamp(5.0, 18.0));
+              _pan(d.focalPointDelta);
+            },
+            onDoubleTap: () => _zoom(1),
+            child: RealMapTiles(lat: widget.lat, lon: widget.lon, zoom: zoom, footprint: widget.footprint, free: true, viewLat: lat, viewLon: lon, blobs: widget.pins),
+          ),
         )),
         Positioned(top: 14, right: 14, child: SafeArea(child: Material(
           color: Colors.white, shape: const CircleBorder(),

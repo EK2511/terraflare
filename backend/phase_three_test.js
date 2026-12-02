@@ -286,6 +286,9 @@ async function call(method, p, body, token) {
     assert.equal(r.data.estimate.basis.riskSource, 'no-match');
     assert.ok(!r.data.estimate.items.some((x) => x.type === 'خزانات مياه'), 'no risk-based water without risk');
 
+    r = await call('GET', '/places/nearest?lat=29.9602&lon=31.2569', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place.name, 'المعادي، القاهرة');
+    r = await call('GET', '/places/nearest?lat=31.2&lon=29.9', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place, null, 'no fake nearest place far from coverage');
+    assert.equal((await call('GET', '/places/nearest?lat=abc&lon=1', null, citizen)).status, 400);
     // input hardening: async handler errors must not crash the server, text fields are typed and capped
     assert.equal((await call('POST', '/auth/otp', {}, null)).status, 400);
     assert.equal((await call('GET', '/health', null, null)).status, 200, 'server survives a failing async route');
