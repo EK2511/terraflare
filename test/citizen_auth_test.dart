@@ -53,6 +53,7 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(0), 'محمد أحمد');
     await tester.enterText(find.byType(TextFormField).at(1), '01012344821');
     await tester.ensureVisible(find.text('إرسال الكود'));
+    await tester.pumpAndSettle();
     await tester.runAsync(() async { await tester.tap(find.text('إرسال الكود')); await Future<void>.delayed(const Duration(milliseconds: 200)); });
     await tester.pump();
     expect(find.text('تأكيد الرقم'), findsOneWidget);

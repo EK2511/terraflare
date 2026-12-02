@@ -1130,6 +1130,7 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } else if (page == 'login' && role == 'citizen') {
       contents.addAll([
+        Center(child: _logo(84)),
         heading('تسجيل الدخول', ''),
         field('identifier', 'رقم الموبايل', ltr: true, keyboard: TextInputType.phone, hint: '010 **** *****'),
         field('password', 'كلمة السر', ltr: true, password: true, last: true),
@@ -1153,7 +1154,7 @@ class _AuthScreenState extends State<AuthScreen> {
       ];
     } else if (page == 'login') {
       contents.addAll([
-        if (coded) Center(child: _logo(84)),
+        if (coded || role == 'admin') Center(child: _logo(84)),
         heading('تسجيل الدخول', role == 'officer' ? 'دخول خاص بالمسؤولين المعتمدين فقط' : ''),
         if (role == 'agency') Center(child: _logo(84)),
         field(
@@ -1617,7 +1618,7 @@ class _AuthScreenState extends State<AuthScreen> {
             : AppBar(
                 backgroundColor: Colors.transparent,
                 toolbarHeight: 72,
-                title: Text(_barTitle, maxLines: 2, style: TextStyle(fontSize: role == 'officer' || role == 'admin' ? 26 : 20, fontWeight: FontWeight.w800, fontVariations: [FontVariation('wght', 800)], height: 1.25)),
+                title: Text(_barTitle, maxLines: 2, style: TextStyle(fontSize: (role == 'officer' || role == 'admin') && page != 'login' ? 26 : 20, fontWeight: FontWeight.w800, fontVariations: [FontVariation('wght', 800)], height: 1.25)),
                 leading: IconButton(
                   tooltip: 'رجوع',
                   icon: Container(
