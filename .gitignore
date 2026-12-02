@@ -1,0 +1,14 @@
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+backend/db.json
+android/local.properties
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+android/app/google-services.json
+cit9
+cit10
+backend/backups/
+.env
+*.env
+test/failures/
