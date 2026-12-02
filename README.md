@@ -1,3 +1,13 @@
+## Live demo
+
+Try the app here: https://terraflare-production.up.railway.app
+
+This is a demo. The data can reset at any time (when the server restarts or redeploys), and the first load can take a moment.
+
+Citizen demo login:
+- Phone: `01012344821`
+- Password: `Citizen#1234`
+
 # TerraFlare v16, phases one to three
 
 Arabic RTL Flutter project with a dependency-free Node.js demo backend. All six roles (Citizen, Officer, Firefighter, EMS, Agency, Admin) are native responsive Flutter screens, including Agency and Admin; the old Scene renderer is removed. Live data comes from the local NASA FIRMS archive for Egypt and a trained risk model; forecasts are shown as a relative ranking, not as official probabilities. The audit report FINAL-AUDIT.md (coverage, known limits, what was checked) is not inside this ZIP. It sits in the same Google Drive folder as the ZIP. This is not a production-ready emergency service.
