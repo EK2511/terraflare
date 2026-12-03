@@ -946,15 +946,17 @@ class _Numbers extends StatelessWidget {
 /// Not applied to delivery: there is no live location or external push.
 /// 64-point circle of [km] around the citizen's home area (central Cairo),
 /// drawn as a map polygon so the picker visually changes the map extent.
-List<List<double>> _radiusCircle(int km) {
-  const cLat = 30.0444, cLon = 31.2357;
+List<List<double>> _radiusCircle(int km, [double cLat = 30.0444, double cLon = 31.2357]) {
   final dLat = km / 111.0;
   final dLon = km / (111.0 * math.cos(cLat * math.pi / 180));
   return [for (var i = 0; i < 64; i++) [cLat + dLat * math.sin(2 * math.pi * i / 64), cLon + dLon * math.cos(2 * math.pi * i / 64)]];
 }
 
 class CitizenAlertSettings extends StatefulWidget {
-  const CitizenAlertSettings({super.key});
+  const CitizenAlertSettings({super.key, this.region, this.lat, this.lon});
+  /// Area the alerts are for (from the results screen); defaults to central Cairo.
+  final String? region;
+  final double? lat, lon;
   @override
   State<CitizenAlertSettings> createState() => _CitizenAlertSettingsState();
 }
@@ -997,16 +999,16 @@ class _CitizenAlertSettingsState extends State<CitizenAlertSettings> {
       const Padding(padding: EdgeInsets.only(top: 8, bottom: 8), child: Text('نطاق التنبيه', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800))),
       agencyChips([for (final k in _km) '$k كم'], radius, (v) => setState(() => radius = v)),
       const SizedBox(height: 12),
-      ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(height: 200, child: RealMapTiles(polygon: _radiusCircle(_km[radius])))),
+      ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(height: 200, child: RealMapTiles(polygon: _radiusCircle(_km[radius], widget.lat ?? 30.0444, widget.lon ?? 31.2357)))),
       const SizedBox(height: 12),
-      const Text('الدايرة على الخريطة بتوريك نطاق التنبيه المختار حوالين منطقتك (القاهرة). الإعدادات بتتحفظ على حسابك؛ إرسال الإشعارات الفعلي لسه غير موصول.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontSize: 12)),
+      Text('الدايرة على الخريطة بتوريك نطاق التنبيه المختار حوالين منطقتك (${widget.region ?? 'القاهرة'}). الإعدادات بتتحفظ على حسابك؛ إرسال الإشعارات الفعلي لسه غير موصول.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontSize: 12)),
     ],
     bottom: (c, _, r) => [
       primary(busy ? '...' : 'حفظ', busy ? null : () async {
         setState(() => busy = true);
         final n = Navigator.of(c);
         try {
-          await Api.call('PUT', '/me/prefs', {'prefs': {'alerts': alerts, 'evac': evac, 'sound': sound, 'radiusKm': _km[radius]}});
+          await Api.call('PUT', '/me/prefs', {'prefs': {'alerts': alerts, 'evac': evac, 'sound': sound, 'radiusKm': _km[radius], if (widget.region != null) 'alertRegion': widget.region, if (widget.lat != null) 'alertLat': widget.lat, if (widget.lon != null) 'alertLon': widget.lon}});
           if (!mounted) return;
           n.push(MaterialPageRoute<void>(builder: (ctx) => ResultScreen(ok: true, glow: true, title: 'تم الحفظ', subtitle: 'اتحفظت إعدادات التنبيهات', actionLabel: 'رجوع', onAction: () => Navigator.of(ctx).popUntil((r) => r.isFirst))));
         } on ApiError catch (e) {
@@ -1901,11 +1903,10 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
       return {'risk': risk, 'bounds': ser['bounds'], 'scope': scope, 'gov': gov ?? sel};
     },
     bottom: (c, d, r) {
-      final all = _rows(d);
-      final cairo = all.where((e) => e.$4).length;
-      final gl = '${d['gov'] ?? 'القاهرة'}';
+      final sb = (((d['bounds'] as Map?) ?? {})[widget.region] as List?)?.map((x) => (x as num).toDouble()).toList();
+      final area = widget.region ?? 'القاهرة';
       return [
-        primary(allEgypt ? 'عرض مناطق $gl ($cairo)' : 'عرض كل مصر (${all.length} منطقة)', () => setState(() => allEgypt = !allEgypt)),
+        primary('تفعيل تنبيهات $area', () => openPage(c, CitizenAlertSettings(region: widget.region, lat: sb == null ? null : (sb[0] + sb[1]) / 2, lon: sb == null ? null : (sb[2] + sb[3]) / 2))),
       ];
     },
     content: (c, d, r) {
@@ -1939,6 +1940,8 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
           Positioned(top: 10, right: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: const Text('توقع 30 يوم · AI', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)))),
         ]))),
         const SizedBox(height: 10),
+        agencyChips(['${d['gov'] ?? 'القاهرة'}', 'كل مصر'], allEgypt ? 1 : 0, (i) => setState(() => allEgypt = i == 1)),
+        const SizedBox(height: 6),
         agencyChips(_bands, filter, (i) => setState(() => filter = i)),
         const SizedBox(height: 6),
         for (final e in rows.take(allEgypt ? 12 : 40))
