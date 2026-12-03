@@ -114,7 +114,12 @@ void analysisResultViews() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenPatterns(region: 'المعادي', days: 30))));
       await tester.pumpAndSettle();
-      expect(find.text('أكثر الأيام والساعات نشاطًا.'), findsOneWidget);
+      expect(find.text('كل مربع يجمع حرائق يوم من أيام الأسبوع خلال فترة من اليوم. كلما كان اللون أغمق كان العدد أكبر.'), findsOneWidget);
+      expect(find.text('الفجر'), findsOneWidget);
+      expect(find.text('الليل'), findsOneWidget);
+      expect(find.text('اثنين'), findsOneWidget);
+      expect(find.text('أقل نشاط'), findsOneWidget);
+      expect(find.text('أكثر نشاط'), findsOneWidget);
       await tester.tap(find.text('أهم النتائج'));
       await tester.pumpAndSettle();
       expect(find.text('مؤكد'), findsOneWidget);

@@ -1158,6 +1158,17 @@ Widget _anaPctKv(String k, num? delta) => Padding(padding: const EdgeInsets.symm
   const Spacer(),
   delta == null ? const Text('غير متاح', style: TextStyle(fontWeight: FontWeight.w800)) : _pctText(delta, color: delta >= 0 ? Tf.orangeB : const Color(0xFF2FCB8F)),
 ]));
+/// Bar label: the week's real start date (day/month) from the series, so each
+/// bar is identifiable; falls back to a week number only if the date is absent.
+String _weekLabel(String from, int i) {
+  final p = from.split('-');
+  if (p.length == 3) {
+    final d = int.tryParse(p[2]), m = int.tryParse(p[1]);
+    if (d != null && m != null) return '$d/$m';
+  }
+  return 'أسبوع ${i + 1}';
+}
+
 Widget _anaCard(Widget w) => Container(padding: const EdgeInsets.all(14), margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8)]), child: w);
 
 class CitizenStats extends StatelessWidget {
@@ -1301,6 +1312,7 @@ class _CitizenAnalysisResultState extends State<CitizenAnalysisResult> {
       final total = (d['total'] as num?)?.toInt() ?? 0;
       final daily = ((d['daily'] as List?) ?? []).cast<Map>();
       final weekly = [for (final w in ((d['weekly'] as List?) ?? [])) w is Map ? ((w['count'] as num?) ?? 0) : (w as num? ?? 0)];
+      final weeklyFrom = [for (final w in ((d['weekly'] as List?) ?? [])) w is Map ? '${w['from'] ?? ''}' : ''];
       final peak = (d['peakDay'] as Map?)?.cast<String, dynamic>();
       final avg = (d['avgPerDay'] as num?)?.toDouble() ?? 0;
       final tm = (d['thisMonth'] as Map?)?.cast<String, dynamic>();
@@ -1334,8 +1346,8 @@ class _CitizenAnalysisResultState extends State<CitizenAnalysisResult> {
         if (widget.view == 1) ...[
           agencyChips(['أسبوعي', 'يومي'], grain, (i) => setState(() => grain = i)),
           const SizedBox(height: 8),
-          _anaCard(grain == 0 ? MiniBarChart([for (var i = 0; i < weekly.length; i++) ('أسبوع ${i + 1}', weekly[i])]) : MiniLineChart([for (final x in daily) (x['count'] as num)])),
-          Text(grain == 0 ? 'عدد الحرائق لكل أسبوع.' : 'عدد الحرائق لكل يوم.', style: const TextStyle(color: Tf.muted, fontSize: 12)),
+          _anaCard(grain == 0 ? MiniBarChart([for (var i = 0; i < weekly.length; i++) (_weekLabel(i < weeklyFrom.length ? weeklyFrom[i] : '', i), weekly[i])]) : MiniLineChart([for (final x in daily) (x['count'] as num)])),
+          Text(grain == 0 ? 'عدد الحرائق لكل أسبوع. التاريخ تحت كل عمود هو أول يوم في الأسبوع (يوم/شهر).' : 'عدد الحرائق لكل يوم.', style: const TextStyle(color: Tf.muted, fontSize: 12)),
           primary('التغير عبر الزمن', () => openPage(c, CitizenAnalysisResult(region: widget.region, days: widget.days, view: 2))),
         ],
         if (widget.view == 2) ...[
@@ -1484,18 +1496,35 @@ class CitizenPatterns extends StatelessWidget {
         ];
       }
       final mx = pat.fold<int>(0, (a, row) => row.fold(a, (x, y) => y > x ? y : x));
+      // Columns are weekdays Monday..Sunday (the backend's pattern order), rows are
+      // day parts. Labels and a legend make the grid readable at a glance.
+      const dows = ['اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت', 'أحد'];
+      const parts = ['الفجر', 'الصبح', 'الظهر', 'العصر', 'الليل'];
       return [
         _anaCard(Padding(padding: const EdgeInsets.all(4), child: Column(children: [
           for (var b = 0; b < 5; b++)
             Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
+              SizedBox(width: 38, child: Text(parts[b], style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Tf.muted))),
               for (var dow = 0; dow < 7; dow++)
                 Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: AspectRatio(aspectRatio: 1, child: Container(decoration: BoxDecoration(
                   color: Tf.orangeB.withValues(alpha: mx == 0 || pat[dow][b] == 0 ? 0.10 : 0.18 + 0.82 * math.sqrt(pat[dow][b] / mx)),
                   borderRadius: BorderRadius.circular(8),
                 ))))),
             ])),
+          Padding(padding: const EdgeInsets.only(top: 5), child: Row(children: [
+            const SizedBox(width: 38),
+            for (var dow = 0; dow < 7; dow++)
+              Expanded(child: Text(dows[dow], textAlign: TextAlign.center, style: const TextStyle(fontSize: 9, color: Tf.muted))),
+          ])),
+          const SizedBox(height: 10),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const Text('أقل نشاط', style: TextStyle(fontSize: 10, color: Tf.muted)),
+            for (final a in const [0.10, 0.30, 0.50, 0.72, 1.0])
+              Container(width: 15, height: 15, margin: const EdgeInsets.symmetric(horizontal: 2.5), decoration: BoxDecoration(color: Tf.orangeB.withValues(alpha: a), borderRadius: BorderRadius.circular(4))),
+            const Text('أكثر نشاط', style: TextStyle(fontSize: 10, color: Tf.muted)),
+          ]),
         ]))),
-        const Text('أكثر الأيام والساعات نشاطًا.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted)),
+        const Text('كل مربع يجمع حرائق يوم من أيام الأسبوع خلال فترة من اليوم. كلما كان اللون أغمق كان العدد أكبر.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted)),
         const SizedBox(height: 10),
         primary('أهم النتائج', () => openPage(c, CitizenKeyResults(region: region, days: days))),
       ];

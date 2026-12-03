@@ -364,13 +364,15 @@ class MiniBarChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mx = items.fold<num>(0, (a, b) => b.$2 > a ? b.$2 : a);
+    // With many bars the labels collide on one line, so stagger them on two.
+    final stag = items.length > 8;
     return SizedBox(
       height: height,
       child: Row(
         textDirection: TextDirection.ltr,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          for (final it in items)
+          for (final (i, it) in items.indexed)
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -378,7 +380,7 @@ class MiniBarChart extends StatelessWidget {
                   Text('${it.$2}', style: const TextStyle(fontSize: 10, color: Tf.muted)),
                   const SizedBox(height: 3),
                   Container(
-                    height: mx == 0 ? 2 : (height - 34) * (it.$2 / mx).clamp(0.04, 1.0),
+                    height: mx == 0 ? 2 : (height - (stag ? 46 : 34)) * (it.$2 / mx).clamp(0.04, 1.0),
                     margin: const EdgeInsets.symmetric(horizontal: 4),
                     decoration: BoxDecoration(
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
@@ -386,7 +388,13 @@ class MiniBarChart extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Text(it.$1, style: const TextStyle(fontSize: 9, color: Tf.muted), overflow: TextOverflow.ellipsis),
+                  SizedBox(
+                    height: stag ? 24 : 12,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: stag && i.isOdd ? 12 : 0),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: Text(it.$1, style: const TextStyle(fontSize: 9, color: Tf.muted), maxLines: 1)),
+                    ),
+                  ),
                 ],
               ),
             ),
