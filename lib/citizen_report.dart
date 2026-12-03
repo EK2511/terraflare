@@ -1879,35 +1879,56 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
   static bool inBand(int s, int f) => f == 0 || (f == 1 && s >= 60) || (f == 2 && s >= 35 && s < 60) || (f == 3 && s < 35);
   @override
   Widget build(BuildContext context) => AgencyScreen(
-    title: 'توقع الحرائق · القاهرة',
+    title: 'توقع الحرائق',
     load: () async {
       final risk = (await Api.call('GET', '/risk/egypt')).cast<String, dynamic>();
       final ser = (await Api.call('GET', '/firms/series')).cast<String, dynamic>();
-      return {'risk': risk, 'bounds': ser['bounds']};
+      // Scope = the governorate of the chosen area (from the model's own region groups).
+      final groups = ((ser['groups'] as Map?) ?? {}).cast<String, dynamic>();
+      final sel = widget.region;
+      String? gov;
+      if (sel != null) {
+        if (groups.containsKey(sel)) {
+          gov = sel;
+        } else {
+          groups.forEach((g, l) { if (gov == null && (l as List).contains(sel)) gov = g; });
+        }
+      }
+      List<String>? scope;
+      if (sel != null) {
+        scope = <String>{if (gov != null) ...((groups[gov] as List).cast<String>()), sel, if (gov != null) gov!}.toList();
+      }
+      return {'risk': risk, 'bounds': ser['bounds'], 'scope': scope, 'gov': gov ?? sel};
     },
     bottom: (c, d, r) {
       final all = _rows(d);
       final cairo = all.where((e) => e.$4).length;
+      final gl = '${d['gov'] ?? 'القاهرة'}';
       return [
-        primary(allEgypt ? 'مناطق القاهرة ($cairo)' : 'كل المناطق (${all.length})', () => setState(() => allEgypt = !allEgypt)),
+        primary(allEgypt ? 'مناطق $gl ($cairo)' : 'كل المناطق (${all.length})', () => setState(() => allEgypt = !allEgypt)),
       ];
     },
     content: (c, d, r) {
       final rows = _rows(d).where((e) => (allEgypt || e.$4) && inBand(e.$2, filter)).toList();
+      if (!allEgypt && widget.region != null) {
+        rows.sort((a, b) => a.$1 == widget.region ? -1 : b.$1 == widget.region ? 1 : b.$2.compareTo(a.$2));
+      }
+      final selB = (((d['bounds'] as Map?) ?? {})[widget.region] as List?)?.map((x) => (x as num).toDouble()).toList();
+      final mLat = (!allEgypt && selB != null) ? (selB[0] + selB[1]) / 2 : (allEgypt ? 26.8 : 29.97);
+      final mLon = (!allEgypt && selB != null) ? (selB[2] + selB[3]) / 2 : (allEgypt ? 30.0 : 31.3);
       final bounds = ((d['bounds'] as Map?) ?? {}).cast<String, dynamic>();
       final blobs = <MapBlob>[];
       for (final e in rows) {
         final b = (bounds[e.$1] as List?)?.map((x) => (x as num).toDouble()).toList();
         if (b == null) continue;
         final cla = (b[0] + b[1]) / 2, clo = (b[2] + b[3]) / 2;
-        if (!allEgypt && (cla < 29.78 || cla > 30.2 || clo < 31.05 || clo > 31.6)) continue;
         blobs.add(MapBlob(cla, clo, bandColor(e.$2), '${e.$2}\n${e.$1}'));
       }
       return [
-        if (widget.series != null) _pickedCard(),
+        if (widget.series != null) _pickedCard(d),
         _topCard(d),
         ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 230, child: Stack(children: [
-          Positioned.fill(child: RealMapTiles(lat: allEgypt ? 26.8 : 29.97, lon: allEgypt ? 30.0 : 31.3, zoom: allEgypt ? 6 : 10, blobs: blobs)),
+          Positioned.fill(child: RealMapTiles(lat: mLat, lon: mLon, zoom: allEgypt ? 6 : 10, blobs: blobs)),
           Positioned(top: 10, right: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: const Text('توقع 30 يوم · AI', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)))),
         ]))),
         const SizedBox(height: 10),
@@ -1934,8 +1955,9 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
   );
 
   /// Detections for exactly what the citizen picked (area, window, years, sources, radius).
-  Widget _pickedCard() {
+  Widget _pickedCard(Map<String, dynamic> d) {
     final s = widget.series!;
+    final mine = _rows(d).where((e) => e.$1 == widget.region).toList();
     final daily = [for (final x in ((s['daily'] as List?) ?? [])) ((x as Map)['count'] as num?) ?? 0];
     final total = (s['total'] as num?)?.toInt() ?? 0;
     return Container(
@@ -1947,6 +1969,11 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
           const Expanded(child: Text('الرصد حسب اختياراتك', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.muted))),
           Text(widget.region ?? '', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Tf.ink)),
         ]),
+        if (mine.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: Row(children: [
+          Text('${mine.first.$2}/100', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, height: 1.1, color: bandColor(mine.first.$2))),
+          const SizedBox(width: 8),
+          Flexible(child: Text('مؤشر الخطر · ${bandLabel(mine.first.$2)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: bandColor(mine.first.$2)))),
+        ])),
         Text('$total حريق مرصود', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, height: 1.2, color: Tf.ink)),
         if (total == 0)
           const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('غير متاح — مفيش رصد بالاختيارات دي', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Tf.muted)))
@@ -1960,7 +1987,12 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
   /// Top-risk card: the leading area's score plus a comparison bar chart of the
   /// strongest areas (design r8c6/r8c7 chart language, real model scores).
   Widget _topCard(Map<String, dynamic> d) {
-    final rows = _rows(d).where((e) => allEgypt || e.$4).take(6).toList();
+    final scoped = _rows(d).where((e) => allEgypt || e.$4).toList();
+    final rows = scoped.take(6).toList();
+    if (!allEgypt && widget.region != null && rows.isNotEmpty && !rows.any((e) => e.$1 == widget.region)) {
+      final m = scoped.where((e) => e.$1 == widget.region).toList();
+      if (m.isNotEmpty) { rows.removeLast(); rows.add(m.first); }
+    }
     if (rows.isEmpty) return const SizedBox.shrink();
     final top = rows.first;
     return Container(
@@ -1996,7 +2028,10 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
       if (s is! num) return;
       final b = (bounds[name] as List?)?.map((x) => (x as num).toDouble()).toList();
       var cairo = false;
-      if (b != null) {
+      final sc = (d['scope'] as List?)?.cast<String>();
+      if (sc != null) {
+        cairo = sc.contains(name);
+      } else if (b != null) {
         final cla = (b[0] + b[1]) / 2, clo = (b[2] + b[3]) / 2;
         cairo = cla >= 29.78 && cla <= 30.2 && clo >= 31.05 && clo <= 31.6;
       }
