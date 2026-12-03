@@ -928,7 +928,7 @@ route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefig
     thisMonth:{ym:curYm,label:AR_MONTHS[curM],predicted:predictedThis,histAvg:Math.round(curAvg),soFar:months[curYm]||0},
     nextMonth:{ym:nextYm,label:AR_MONTHS[nextD.getUTCMonth()],predicted:predictedNext,histAvg:Math.round(nextAvg)},
     trend,deltaPct,
-    confidence:{level,note:`مبني على تباين ${nv.length} سنوات من بيانات نفس الشهر`},
+    confidence:{level,note:`مبني على تباين بيانات ${AR_MONTHS[nextD.getUTCMonth()]} عبر ${nv.length} سنوات`},
   });
 });
 route('POST','/api/analysis',['citizen'],(c)=>{
