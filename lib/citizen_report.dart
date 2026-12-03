@@ -359,36 +359,37 @@ class _CitizenHomeState extends State<CitizenHome> {
   /// True when the header place came from the device's own position this run.
   bool locLive = false;
   bool locBusy = false;
+  String? locHint;
   @override
   void initState() {
     super.initState();
     _resolvePlace();
   }
 
-  Future<void> _resolvePlace({bool ask = false}) async {
-    if (ask && mounted) setState(() => locBusy = true);
+  Future<void> _resolvePlace({bool ask = false, Future<String>? permFuture, Future<List<double>?>? posFuture}) async {
+    if (ask && mounted) setState(() { locBusy = true; locHint = null; });
     String? name;
     var live = false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      // Ask for the position first: the browser answers straight away when the
-      // permission is already granted, and a denial comes back as null.
-      var p = await perm.currentPosition();
+      // The first attempt is the future started inside the tap handler, so the
+      // browser still sees a user gesture; a prompt fired after an await is
+      // silently dropped on mobile Chrome and Brave.
+      var p = posFuture == null ? null : await posFuture;
+      if (p == null && (ask || (prefs.getBool('tf.loc.granted') ?? false))) {
+        p = await perm.currentPosition();
+      }
       if (p == null && ask) {
-        final r = await perm.requestLocationPermission();
+        final r = await (permFuture ?? perm.requestLocationPermission());
         if (r == 'granted') {
           await prefs.setBool('tf.loc.granted', true);
           p = await perm.currentPosition();
         }
       }
-      if (p != null || (prefs.getBool('tf.loc.granted') ?? false)) {
-        p ??= await perm.currentPosition();
-        if (p != null) {
-          // Backend: nearest covered place, else real reverse geocode, else null.
-          final d = await Api.call('GET', '/places/nearest?lat=${p[0]}&lon=${p[1]}');
-          final pl = d['place'];
-          if (pl is Map) { name = '${pl['name']}'; live = true; }
-        }
+      if (p != null) {
+        final d = await Api.call('GET', '/places/nearest?lat=${p[0]}&lon=${p[1]}');
+        final pl = d['place'];
+        if (pl is Map) { name = '${pl['name']}'; live = true; }
       }
       if (name == null) {
         final d = await Api.call('GET', '/areas');
@@ -396,7 +397,22 @@ class _CitizenHomeState extends State<CitizenHome> {
         if (a.isNotEmpty) name = '${(a.first as Map)['name']}';
       }
     } catch (_) {}
-    if (mounted) setState(() { place = name ?? 'الموقع غير متاح'; locLive = live; locBusy = false; });
+    if (!mounted) return;
+    setState(() {
+      place = name ?? 'الموقع غير متاح';
+      locLive = live;
+      locBusy = false;
+      if (ask && !live) locHint = 'لو مفيش نافذة إذن ظهرت، افتح إعدادات الموقع من أيقونة القفل جنب اللينك واسمح بيها، وبعدين دوس تاني.';
+    });
+  }
+
+  /// Starts the browser calls synchronously, inside the tap, then resolves.
+  void _enableLocation() {
+    if (locBusy) return;
+    final posFuture = perm.currentPosition();
+    final permFuture = perm.requestLocationPermission();
+    setState(() { locBusy = true; locHint = null; });
+    _resolvePlace(ask: true, posFuture: posFuture, permFuture: permFuture);
   }
 
   @override
@@ -414,7 +430,7 @@ class _CitizenHomeState extends State<CitizenHome> {
             label: 'تفعيل الموقع',
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: locBusy ? null : () => _resolvePlace(ask: true),
+              onTap: locBusy ? null : _enableLocation,
               child: Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -425,6 +441,8 @@ class _CitizenHomeState extends State<CitizenHome> {
               ),
             ),
           ),
+        if (locHint != null)
+          Padding(padding: const EdgeInsets.only(top: 2), child: Text(locHint!, style: const TextStyle(fontSize: 10.5, color: Tf.muted, height: 1.35))),
       ])),
       const SizedBox(width: 12),
       Semantics(button: true, label: 'حسابي', child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.onAccount, child: CircleAvatar(radius: 22, backgroundColor: const Color(0xFF2F6B57), child: Text(_initials('${Api.user?['name'] ?? 'م'}'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14))))),

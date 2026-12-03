@@ -25,11 +25,12 @@ Future<String> requestLocationPermission() {
         } catch (_) {}
         finish(code == 1 ? 'denied' : 'unsupported');
       }).toJS,
+      web.PositionOptions(enableHighAccuracy: true, timeout: 12000, maximumAge: 60000),
     );
   } catch (_) {
     finish('unsupported');
   }
-  return done.future.timeout(const Duration(seconds: 40), onTimeout: () => 'denied');
+  return done.future.timeout(const Duration(seconds: 14), onTimeout: () => 'denied');
 }
 
 Future<String> requestNotificationPermission() async {
@@ -61,6 +62,7 @@ Future<List<double>?> currentPosition() {
         }
       }).toJS,
       ((JSAny? e) => finish(null)).toJS,
+      web.PositionOptions(enableHighAccuracy: true, timeout: 10000, maximumAge: 60000),
     );
   } catch (_) {
     finish(null);
