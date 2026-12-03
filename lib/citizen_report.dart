@@ -1396,7 +1396,7 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
       if (step == 1) ...[
         if (center != null) SizedBox(height: 200, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RealMapTiles(lat: center.$1, lon: center.$2, polygon: polygon, zoom: 12))),
         const SizedBox(height: 8),
-        Text('مركز ${shown(region)} · ${center == null ? 'غير متاح' : '${center.$1.toStringAsFixed(2)}°N, ${center.$2.toStringAsFixed(2)}°E'}', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12.5, fontWeight: FontWeight.w700)),
+        Text('مركز ${shown(region)}${center == null ? '' : ' · ${center.$1.toStringAsFixed(2)} شمال، ${center.$2.toStringAsFixed(2)} شرق'}', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12.5, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         const Text('نطاق التحليل', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
@@ -1903,6 +1903,7 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(widget.summary!, textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Tf.muted)),
         ),
+        _topCard(d),
         ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 230, child: Stack(children: [
           Positioned.fill(child: RealMapTiles(lat: allEgypt ? 26.8 : 29.97, lon: allEgypt ? 30.0 : 31.3, zoom: allEgypt ? 6 : 10, blobs: blobs)),
           Positioned(top: 10, right: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: const Text('توقع 30 يوم · AI', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)))),
@@ -1929,6 +1930,34 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
       ];
     },
   );
+
+  /// Top-risk card: the leading area's score plus a comparison bar chart of the
+  /// strongest areas (design r8c6/r8c7 chart language, real model scores).
+  Widget _topCard(Map<String, dynamic> d) {
+    final rows = _rows(d).where((e) => allEgypt || e.$4).take(6).toList();
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final top = rows.first;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('أعلى المناطق خطرًا', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.muted))),
+          Text(top.$1, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Tf.ink)),
+        ]),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text('${top.$2}%', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, height: 1.1, color: bandColor(top.$2))),
+          const SizedBox(width: 8),
+          Padding(padding: const EdgeInsets.only(bottom: 5), child: Text(bandLabel(top.$2), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: bandColor(top.$2)))),
+        ]),
+        const SizedBox(height: 6),
+        MiniBarChart([for (final e in rows) (e.$1, e.$2)], height: 96),
+        const SizedBox(height: 2),
+        const Text('احتمال الخطر · توقع 30 يوم', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Tf.muted)),
+      ]),
+    );
+  }
 
   /// (name, score, level, inCairo) for every region the model scores.
   List<(String, int, String, bool)> _rows(Map<String, dynamic> d) {
