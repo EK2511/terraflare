@@ -1387,6 +1387,8 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
   bool busy = false;
   String err = '';
   static const titles = ['المنطقة', 'مكان بعينه', 'المدة والبيانات', 'مراجعة الطلب'];
+  static const _fTitles = ['المنطقة', 'موقع التوقع', 'بيانات التوقع', 'مراجعة التوقع'];
+  bool get _f => widget.kind == 'forecast';
   static const _radii = [1, 5, 10, 25];
   static const _years = [1, 3, 5];
   static const _srcs = ['all', 'modis', 'viirs'];
@@ -1402,7 +1404,7 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
     child: DropdownButtonHideUnderline(child: DropdownButton<String>(isExpanded: true, value: value, items: [for (final g in items) DropdownMenuItem(value: g, child: Text(labels[g] ?? g))], onChanged: onChanged)),
   );
   @override
-  Widget build(BuildContext context) => AgencyScreen(title: 'تحليل جديد', load: () async => (await Api.call('GET', '/firms/series')).cast<String, dynamic>(), content: (c, d, r) {
+  Widget build(BuildContext context) => AgencyScreen(title: _f ? 'توقع جديد' : 'تحليل جديد', load: () async => (await Api.call('GET', '/firms/series')).cast<String, dynamic>(), content: (c, d, r) {
     final bounds = ((d['bounds'] as Map?) ?? {}).cast<String, dynamic>();
     final groups = ((d['groups'] as Map?) ?? {}).map((k, v) => MapEntry('$k', (v as List).cast<String>()));
     final govs = groups.keys.toList();
@@ -1419,7 +1421,7 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
     return [
       Row(children: [for (var i = 0; i < 4; i++) seg(i)]),
       const SizedBox(height: 6),
-      Text(titles[step], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+      Text((_f ? _fTitles : titles)[step], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
       if (step == 0) ...[
         const Text('المحافظة', style: TextStyle(color: Tf.muted)),
@@ -1437,20 +1439,20 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
         const SizedBox(height: 8),
         Text('مركز ${shown(region)}${center == null ? '' : ' · ${center.$1.toStringAsFixed(2)} شمال، ${center.$2.toStringAsFixed(2)} شرق'}', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12.5, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
-        const Text('نطاق التحليل', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        Text(_f ? 'نطاق التوقع' : 'نطاق التحليل', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         agencyChips([for (final k in _radii) '$k كم'], _radii.indexOf(radiusKm), (i) => setState(() => radiusKm = _radii[i])),
         const SizedBox(height: 8),
-        Text('بيتحسب بس النقاط الحرارية جوه دايرة $radiusKm كم حوالين النقطة دي.', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12)),
+        Text(_f ? 'التوقع للمنطقة، والرصد اللي بيظهر جنبه بيتحسب جوه دايرة $radiusKm كم حوالين النقطة دي.' : 'بيتحسب بس النقاط الحرارية جوه دايرة $radiusKm كم حوالين النقطة دي.', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12)),
       ],
       if (step == 2) ...[
-        const Text('فترة البيانات', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        Text(_f ? 'فترة الرصد السابق' : 'فترة البيانات', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         agencyChips(const ['7 أيام', '14 يوم', '30 يوم'], const [7, 14, 30].indexOf(days), (i) => setState(() => days = const [7, 14, 30][i])),
         const SizedBox(height: 6),
-        const Text('التوقع نفسه لـ 30 يوم قدام؛ الاختيار ده بيحدد فترة البيانات اللي بيتحسب عليها.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontSize: 12)),
+        Text(_f ? 'التوقع نفسه لـ 30 يوم قدام؛ الاختيار ده بيحدد فترة الرصد السابق اللي بتظهر جنبه.' : 'الاختيار ده بيحدد الفترة اللي بنحلل فيها الحرائق المرصودة.', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12)),
         const SizedBox(height: 12),
-        const Text('سنين البيانات', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        Text(_f ? 'سنين البيانات التاريخية' : 'سنين البيانات', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         agencyChips(const ['سنة', '3 سنوات', '5 سنوات'], _years.indexOf(years), (i) => setState(() => years = _years[i])),
         const SizedBox(height: 12),
@@ -1462,13 +1464,13 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
         _anaCard(Column(children: [
           _anaKv('المنطقة', shown(region)),
           _anaKv('النطاق', '$radiusKm كم حوالين مركز المنطقة'),
-          _anaKv('الفترة', 'آخر $days يوم (${_arDate(start.toIso8601String().substring(0, 10))} - ${_arDate(DateTime.now().toIso8601String().substring(0, 10))})'),
+          _anaKv(_f ? 'الرصد السابق' : 'الفترة', 'آخر $days يوم (${_arDate(start.toIso8601String().substring(0, 10))} - ${_arDate(DateTime.now().toIso8601String().substring(0, 10))})'),
           _anaKv('البيانات', '$srcLabel · آخر $years ${years == 1 ? 'سنة' : 'سنين'}'),
-          _anaKv('الوقت', 'فوري'),
+          _anaKv(_f ? 'التوقع' : 'الوقت', _f ? 'الـ 30 يوم الجاية' : 'فوري'),
         ])),
       ],
       if (err.isNotEmpty) Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFFCE0E4), borderRadius: BorderRadius.circular(10)), child: Text(err)),
-      primary(busy ? 'جارٍ الإرسال…' : (step < 3 ? 'التالي' : 'إرسال الطلب'), busy ? null : () {
+      primary(busy ? 'جارٍ الإرسال…' : (step < 3 ? 'التالي' : (_f ? 'احسب التوقع' : 'إرسال الطلب')), busy ? null : () {
         if (step < 3) { setState(() => step++); } else { _submit(center?.$1, center?.$2); }
       }),
       _ghostBtn(step == 3 ? 'تعديل' : 'رجوع', step == 0 ? () => Navigator.of(context).pop() : () => setState(() => step--)),
@@ -1496,7 +1498,7 @@ class _CitizenAnalysisResultState extends State<CitizenAnalysisResult> {
   @override
   Widget build(BuildContext context) {
     const titles = ['نتائج التحليل', 'أعداد الحرائق', 'التغير عبر الزمن'];
-    return AgencyScreen(bottom: widget.view == 0 && widget.days > 0 && _emptyView ? (c, _, r) => [primary('تحليل جديد', () => Navigator.of(c).pop())] : widget.view == 2 ? (c, _, r) => [primary('الأنماط التاريخية', () => openPage(c, CitizenPatterns(region: widget.region, days: widget.days)))] : null, title: widget.view == 0 ? (_emptyView ? 'نتائج التحليل' : '${widget.region} · ${widget.days} يوم') : titles[widget.view], load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(widget.region)}&days=${widget.days}${widget.extra}')).cast<String, dynamic>(), content: (c, d, r) {
+    return AgencyScreen(bottom: widget.view == 0 && widget.days > 0 && _emptyView ? (c, _, r) => [primary('تحليل جديد', () => Navigator.of(c).pop())] : widget.view == 2 ? (c, _, r) => [primary('الأنماط التاريخية', () => openPage(c, CitizenPatterns(region: widget.region, days: widget.days, extra: widget.extra)))] : null, title: widget.view == 0 ? (_emptyView ? 'نتائج التحليل' : '${widget.region} · ${widget.days} يوم') : titles[widget.view], load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(widget.region)}&days=${widget.days}${widget.extra}')).cast<String, dynamic>(), content: (c, d, r) {
       final total = (d['total'] as num?)?.toInt() ?? 0;
       final daily = ((d['daily'] as List?) ?? []).cast<Map>();
       final weekly = [for (final w in ((d['weekly'] as List?) ?? [])) w is Map ? ((w['count'] as num?) ?? 0) : (w as num? ?? 0)];
@@ -1604,6 +1606,8 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
   int step = 0;
   String err = '';
   static const _steps = ['جلب بيانات الأقمار', 'تحليل النموذج', 'إعداد التقرير'];
+  static const _fSteps = ['جلب بيانات الأقمار', 'تحليل الرصد السابق', 'حساب توقع الـ 30 يوم'];
+  List<String> get _stepList => widget.kind == 'forecast' ? _fSteps : _steps;
 
   @override
   void initState() {
@@ -1664,17 +1668,17 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
       padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Flexible(child: Text('جاري التحليل', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900))),
+          Flexible(child: Text(widget.kind == 'forecast' ? 'جاري حساب التوقع' : 'جاري التحليل', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900))),
           const Spacer(),
           Material(color: Colors.white, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: () => Navigator.of(context).pop(), child: const SizedBox(width: 38, height: 38, child: Icon(Icons.chevron_right, size: 20, color: Tf.ink, semanticLabel: 'رجوع')))),
         ]),
         const SizedBox(height: 18),
         _anaCard(Column(children: [
-          for (var i = 0; i < _steps.length; i++)
+          for (var i = 0; i < _stepList.length; i++)
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
               _dot(i),
               const Spacer(),
-              Text(_steps[i], style: TextStyle(fontWeight: i == step && err.isEmpty ? FontWeight.w800 : FontWeight.w400, color: i <= step && err.isEmpty ? Tf.ink : Tf.muted)),
+              Text(_stepList[i], style: TextStyle(fontWeight: i == step && err.isEmpty ? FontWeight.w800 : FontWeight.w400, color: i <= step && err.isEmpty ? Tf.ink : Tf.muted)),
             ])),
         ])),
         if (err.isNotEmpty) ...[
@@ -1692,11 +1696,12 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
 class CitizenPatterns extends StatelessWidget {
   final String region;
   final int days;
-  const CitizenPatterns({super.key, required this.region, required this.days});
+  final String extra;
+  const CitizenPatterns({super.key, required this.region, required this.days, this.extra = ''});
   @override
   Widget build(BuildContext context) => AgencyScreen(
     title: 'الأنماط التاريخية',
-    load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(region)}&days=$days')).cast<String, dynamic>(),
+    load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(region)}&days=$days$extra')).cast<String, dynamic>(),
     content: (c, d, r) {
       final total = (d['total'] as num?)?.toInt() ?? 0;
       final pat = [for (final row in ((d['pattern'] as List?) ?? [])) [for (final x in (row as List)) (x as num).toInt()]];
@@ -1735,7 +1740,7 @@ class CitizenPatterns extends StatelessWidget {
             const Text('أكثر نشاط', style: TextStyle(fontSize: 10, color: Tf.muted)),
           ]),
         ]))),
-        primary('أهم النتائج', () => openPage(c, CitizenKeyResults(region: region, days: days))),
+        primary('أهم النتائج', () => openPage(c, CitizenKeyResults(region: region, days: days, extra: extra))),
       ];
     },
   );
@@ -1745,13 +1750,14 @@ class CitizenPatterns extends StatelessWidget {
 class CitizenKeyResults extends StatelessWidget {
   final String region;
   final int days;
-  const CitizenKeyResults({super.key, required this.region, required this.days});
+  final String extra;
+  const CitizenKeyResults({super.key, required this.region, required this.days, this.extra = ''});
   static const _parts = ['الفجر', 'الصبح', 'الظهر', 'العصر', 'الليل'];
   @override
   Widget build(BuildContext context) => AgencyScreen(
     bottom: (c, d, r) => [primary('توقعات الخطر', () => openPage(c, CitizenRiskForecast(region: region)))],
     title: 'أهم النتائج',
-    load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(region)}&days=$days')).cast<String, dynamic>(),
+    load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(region)}&days=$days$extra')).cast<String, dynamic>(),
     content: (c, d, r) {
       final total = (d['total'] as num?)?.toInt() ?? 0;
       final peak = (d['peakDay'] as Map?)?.cast<String, dynamic>();

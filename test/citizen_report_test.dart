@@ -226,7 +226,7 @@ void analysisResultViews() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenAnalyzing(kind: 'forecast', region: 'المعادي', days: 30))));
     await tester.pump();
-    expect(find.text('جاري التحليل'), findsOneWidget);
+    expect(find.text('جاري حساب التوقع'), findsOneWidget);
     expect(find.text('جلب بيانات الأقمار'), findsOneWidget);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 700));
