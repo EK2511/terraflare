@@ -57,6 +57,7 @@ void main() {
     await tester.runAsync(() async { await tester.tap(find.text('إرسال الكود')); await Future<void>.delayed(const Duration(milliseconds: 200)); });
     await tester.pump();
     expect(find.text('تأكيد الرقم'), findsOneWidget);
+    expect(find.textContaining('وضع التطوير: الرمز 4321'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('otp-input-registerOtp')), '0000');
     await tester.pump();
     await tester.ensureVisible(find.text('تأكيد'));

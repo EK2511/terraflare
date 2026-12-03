@@ -30,7 +30,7 @@
   </style>
 </head>
 <body>
-  <iframe id="tf_frame" title="TerraFlare"></iframe>
+  <iframe id="tf_frame" title="TerraFlare" allow="geolocation; microphone; camera; clipboard-write"></iframe>
   <script>
     // Desktop preview: tell the app it runs inside the drawn phone frame (keeps the status-bar band).
     if (window.matchMedia('(min-width: 600px)').matches) document.getElementById('tf_frame').src = 'app.html?frame=1';

@@ -356,34 +356,47 @@ class _CitizenHomeState extends State<CitizenHome> {
   /// Without permission it falls back to the account's first saved area.
   /// Only when none of those yields a real name: غير متاح. Never a hardcoded city.
   String place = '';
+  /// True when the header place came from the device's own position this run.
+  bool locLive = false;
+  bool locBusy = false;
   @override
   void initState() {
     super.initState();
     _resolvePlace();
   }
 
-  Future<void> _resolvePlace() async {
+  Future<void> _resolvePlace({bool ask = false}) async {
+    if (ask && mounted) setState(() => locBusy = true);
     String? name;
+    var live = false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      var triedLive = false;
-      if (prefs.getBool('tf.loc.granted') ?? false) {
-        final p = await perm.currentPosition();
+      // Ask for the position first: the browser answers straight away when the
+      // permission is already granted, and a denial comes back as null.
+      var p = await perm.currentPosition();
+      if (p == null && ask) {
+        final r = await perm.requestLocationPermission();
+        if (r == 'granted') {
+          await prefs.setBool('tf.loc.granted', true);
+          p = await perm.currentPosition();
+        }
+      }
+      if (p != null || (prefs.getBool('tf.loc.granted') ?? false)) {
+        p ??= await perm.currentPosition();
         if (p != null) {
-          triedLive = true;
           // Backend: nearest covered place, else real reverse geocode, else null.
           final d = await Api.call('GET', '/places/nearest?lat=${p[0]}&lon=${p[1]}');
           final pl = d['place'];
-          if (pl is Map) name = '${pl['name']}';
+          if (pl is Map) { name = '${pl['name']}'; live = true; }
         }
       }
-      if (name == null && !triedLive) {
+      if (name == null) {
         final d = await Api.call('GET', '/areas');
         final a = ((d['areas'] as List?) ?? const []);
         if (a.isNotEmpty) name = '${(a.first as Map)['name']}';
       }
     } catch (_) {}
-    if (mounted) setState(() => place = name ?? 'الموقع غير متاح');
+    if (mounted) setState(() { place = name ?? 'الموقع غير متاح'; locLive = live; locBusy = false; });
   }
 
   @override
@@ -395,6 +408,23 @@ class _CitizenHomeState extends State<CitizenHome> {
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير', style: const TextStyle(fontSize: 12, color: Tf.muted)),
         Text(place.isEmpty ? ' ' : place, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Tf.ink)),
+        if (!locLive)
+          Semantics(
+            button: true,
+            label: 'تفعيل الموقع',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: locBusy ? null : () => _resolvePlace(ask: true),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.my_location, size: 12, color: Color(0xFF2F6B57)),
+                  const SizedBox(width: 4),
+                  Text(locBusy ? 'بيحدد موقعك…' : 'تفعيل الموقع', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF2F6B57), decoration: TextDecoration.underline)),
+                ]),
+              ),
+            ),
+          ),
       ])),
       const SizedBox(width: 12),
       Semantics(button: true, label: 'حسابي', child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.onAccount, child: CircleAvatar(radius: 22, backgroundColor: const Color(0xFF2F6B57), child: Text(_initials('${Api.user?['name'] ?? 'م'}'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14))))),

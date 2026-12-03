@@ -1335,7 +1335,8 @@ class _AuthScreenState extends State<AuthScreen> {
               ? Text('إعادة الإرسال بعد 0:${left.toString().padLeft(2, '0')}', style: const TextStyle(fontSize: 12, color: Tf.muted))
               : TextButton(
                   onPressed: busy ? null : () => run(() async {
-                    await Api.call('POST', '/auth/otp', {'identifier': reg ? value('phone') : value('identifier')});
+                    final d = await Api.call('POST', '/auth/otp', {'identifier': reg ? value('phone') : value('identifier')});
+                    if (mounted) setState(() => devCode = d['devCode']?.toString());
                     _startTimer();
                   }),
                   child: const Text('إعادة إرسال الكود', style: TextStyle(fontWeight: FontWeight.w800, fontVariations: [FontVariation('wght', 800)])),
@@ -1346,6 +1347,8 @@ class _AuthScreenState extends State<AuthScreen> {
             padding: const EdgeInsets.only(top: 10),
             child: Text(otpError!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFC2304A), fontSize: 12.5)),
           ),
+        if (devCode != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text('وضع التطوير: الرمز $devCode', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, color: Tf.muted))),
         if (!reg && role == 'agency') ...[
           const SizedBox(height: 12),
           const Text('الكود صالح لمدة 5 دقائق.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Tf.muted)),

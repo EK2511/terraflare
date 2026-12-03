@@ -5,6 +5,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const PORT = process.env.PORT || 8080;
 const metrics = { samples: [], total: 0, errors: 0 };
@@ -887,8 +888,10 @@ route('GET','/api/firms/series',['citizen','officer','admin','agency','firefight
 // averages adjusted by the recent-3-month pace). No ML claims; basis is returned
 // so the UI can state exactly where the numbers come from.
 const AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-// ---- forecast model: ridge on log1p(count) + logistic above-normal, trained by train_forecast.py ----
+// ---- forecast model: 0.6*ExtraTrees + 0.4*ridge on log1p(monthly count), trained by train_forecast.py ----
 let _fcCache={mtime:null,m:null};
+let _knnCache={mtime:null,m:null};
+let _forestCache={mtime:null,t:null};
 function loadForecastModel(){
   const p=process.env.FORECAST_MODEL_PATH||path.join(FIRMS_DIR,'forecast_model.json');
   try{
@@ -896,12 +899,32 @@ function loadForecastModel(){
     if(_fcCache.mtime===mtime)return _fcCache.m;
     const m=JSON.parse(fs.readFileSync(p,'utf8'));
     _fcCache={mtime,m};
+    _forestCache={mtime:null,t:null};
     return m;
+  }catch(e){return null;}
+}
+function loadKnn(model){
+  const p=process.env.FORECAST_KNN_PATH||path.join(FIRMS_DIR,(model.knn&&model.knn.file)||'forecast_knn.json.gz');
+  try{
+    const mtime=fs.statSync(p).mtime.toISOString();
+    if(_knnCache.mtime===mtime)return _knnCache.m;
+    const k=JSON.parse(zlib.gunzipSync(fs.readFileSync(p)).toString('utf8'));
+    _knnCache={mtime,m:k};
+    return k;
+  }catch(e){return null;}
+}
+function loadForest(model){
+  const p=process.env.FORECAST_FOREST_PATH||path.join(FIRMS_DIR,(model.forest&&model.forest.file)||'forecast_forest.json.gz');
+  try{
+    const mtime=fs.statSync(p).mtime.toISOString();
+    if(_forestCache.mtime===mtime)return _forestCache.t;
+    const t=JSON.parse(zlib.gunzipSync(fs.readFileSync(p)).toString('utf8'));
+    _forestCache={mtime,t};
+    return t;
   }catch(e){return null;}
 }
 function fcPad(n){return String(n).padStart(2,'0');}
 function fcNormYm(y,m){while(m<1){m+=12;y--;}while(m>12){m-=12;y++;}return `${y}-${fcPad(m)}`;}
-// monthly deduped counts for one month, same filters as train_risk.py / train_forecast.py
 function fcMonthCounts(){
   const out={};
   for(const inst of['modis','viirs_snpp','viirs_noaa20','viirs_noaa21']){
@@ -954,49 +977,107 @@ function fcRegionMonthCount(region,ym){
   }
   return seen.size;
 }
-function fcFeats(model,region,y,m,predCache){
+// monthly history values; the current (partial) month is filled by the model itself
+function fcHist(region,y,m,predCache,model){
   const H=model.history[region]||{};
-  const raw=(yy,mm)=>H[fcNormYm(yy,mm)];
   const histMonths=Object.keys(H).sort();
   const newest=histMonths.length?histMonths[histMonths.length-1]:'';
   const val=(yy,mm)=>{
-    const v=raw(yy,mm);
+    const v=H[fcNormYm(yy,mm)];
     if(v!=null)return v;
     const ym=fcNormYm(yy,mm);
-    // only the current (partial) month is estimated by the model; anything older than the
-    // stored history contributes 0 instead of recursing into unbounded predictions
-    if(ym>newest)return fcPredict(model,region,yy,mm,predCache);
+    if(ym>newest){const q=fcPredict(model,region,yy,mm,predCache);return q==null?0:q;}
     return 0;
   };
-  const l1=val(y,m-1),l2=val(y,m-2),l3=val(y,m-3);
-  const ly=val(y-1,m);
+  const l1=val(y,m-1),l2=val(y,m-2),l3=val(y,m-3),ly=val(y-1,m);
   const t3=(l1+l2+l3)/3;
   let t12=0;for(let k=1;k<=12;k++)t12+=val(y,m-k);
-  t12/=12;
-  return [
-    Math.sin(2*Math.PI*m/12),Math.cos(2*Math.PI*m/12),
-    (y-2021)+(m-1)/12,
-    Math.log1p(l1),Math.log1p(l2),Math.log1p(l3),Math.log1p(ly),Math.log1p(t3),Math.log1p(t12),
-  ];
+  return {l1,l2,l3,ly,t3:t3,t12:t12/12};
 }
-function fcStandardize(model,x){
-  return x.map((v,k)=>(v-model.mu[k])/model.sd[k]);
+function fcFeatures(model,region,y,m,predCache){
+  const h=fcHist(region,y,m,predCache,model);
+  const rm=model.regionMeanCount[region]||0;
+  const ri=model.regions.indexOf(region);
+  const tree=[m,y,Math.log1p(h.l1),Math.log1p(h.l2),Math.log1p(h.l3),Math.log1p(h.ly),
+              Math.log1p(h.t3),Math.log1p(h.t12),Math.log1p(rm),ri];
+  const ridge=[Math.sin(2*Math.PI*m/12),Math.cos(2*Math.PI*m/12),(y-2021)+(m-1)/12,
+               Math.log1p(h.l1),Math.log1p(h.l2),Math.log1p(h.l3),Math.log1p(h.ly),
+               Math.log1p(h.t3),Math.log1p(h.t12)];
+  for(let mm=2;mm<=12;mm++)ridge.push(m===mm?1:0);
+  ridge.push(Math.log1p(rm),Math.log1p(h.ly)-Math.log1p(h.t12));
+  for(let i=0;i<model.regions.length;i++)ridge.push(i===ri?1:0);
+  return {tree,ridge};
+}
+function fcTreePredict(trees,x){
+  let sum=0;
+  for(const tr of trees.trees){
+    let i=0;
+    while(tr.l[i]!==-1){ i = x[tr.f[i]]<=tr.t[i] ? tr.l[i] : tr.r[i]; }
+    sum+=tr.v[i];
+  }
+  return trees.trees.length?sum/trees.trees.length:0;
+}
+// KNN over the exported training matrix. The matrix is rebuilt once from the compact
+// rows (region, month and the nine numeric features); every other column is derived.
+function fcKnnMatrix(knn){
+  if(knn._M)return knn._M;
+  const rows=knn.rows,nR=knn.regions.length,D=knn.mu.length;
+  const M=new Float64Array(rows.length*D),Y=new Float64Array(rows.length);
+  for(let idx=0;idx<rows.length;idx++){
+    const row=rows[idx],ri=row[0],y=row[1],m=row[2],l1=row[3],l2=row[4],l3=row[5],ly=row[6],t3=row[7],t12=row[8];
+    const rm=knn.regMean[ri]||0;
+    let o=idx*D;
+    const base=[Math.sin(2*Math.PI*m/12),Math.cos(2*Math.PI*m/12),(y-2021)+(m-1)/12,
+                Math.log1p(l1),Math.log1p(l2),Math.log1p(l3),Math.log1p(ly),Math.log1p(t3),Math.log1p(t12)];
+    for(let i=0;i<9;i++)M[o++]=(base[i]-knn.mu[i])/knn.sd[i];
+    for(let mm=2;mm<=12;mm++){const j=9+mm-2,v=m===mm?1:0;M[o++]=(v-knn.mu[j])/knn.sd[j];}
+    M[o++]=(Math.log1p(rm)-knn.mu[20])/knn.sd[20];
+    M[o++]=(Math.log1p(ly)-Math.log1p(t12)-knn.mu[21])/knn.sd[21];
+    for(let i=0;i<nR;i++){const j=22+i,v=i===ri?1:0;M[o++]=(v-knn.mu[j])/knn.sd[j];}
+    Y[idx]=row[9];
+  }
+  knn._M=M;knn._Y=Y;
+  return M;
+}
+function fcKnnPredict(knn,vec){
+  const M=fcKnnMatrix(knn),Y=knn._Y,D=knn.mu.length,n=knn.rows.length,k=knn.k;
+  const bd=new Float64Array(k),bi=new Int32Array(k);
+  for(let i=0;i<k;i++){bd[i]=Infinity;bi[i]=-1;}
+  for(let r=0;r<n;r++){
+    let s=0;const o=r*D;
+    for(let j=0;j<D;j++){const d=vec[j]-M[o+j];s+=d*d;}
+    if(s<bd[k-1]){let q=k-1;while(q>0&&bd[q-1]>s){bd[q]=bd[q-1];bi[q]=bi[q-1];q--;}bd[q]=s;bi[q]=r;}
+  }
+  let sw=0,sv=0;
+  for(let i=0;i<k;i++){
+    if(bi[i]<0)continue;
+    const d=Math.sqrt(bd[i]);
+    if(d===0)return Y[bi[i]];               // exact match: sklearn keeps that point only
+    const w=1/d;sw+=w;sv+=w*Y[bi[i]];
+  }
+  return sw>0?sv/sw:0;
 }
 function fcPredict(model,region,y,m,predCache){
   predCache=predCache||{};
   const key=fcNormYm(y,m)+'|'+region;
   if(predCache[key]!=null)return predCache[key];
-  const xn=fcStandardize(model,fcFeats(model,region,y,m,predCache));
-  let z=model.ridge.intercept;
-  for(let k=0;k<xn.length;k++)z+=model.ridge.coef[k]*xn[k];
-  const pred=Math.max(0,Math.exp(z)*(model.ridge.smear||1)-1);
+  const knn=loadKnn(model),forest=loadForest(model);
+  if(!knn||!forest)return null;
+  const f=fcFeatures(model,region,y,m,predCache);
+  const vec=f.ridge.map((v,i)=>(v-knn.mu[i])/knn.sd[i]);
+  const kp=Math.max(0,Math.expm1(fcKnnPredict(knn,vec)));
+  const fp=Math.max(0,Math.expm1(fcTreePredict(forest,vec)));
+  const w=model.weights||{knn:0.7,randomForest:0.3};
+  const pred=w.knn*kp+w.randomForest*fp;
   predCache[key]=pred;
   return pred;
 }
 function fcProbAbove(model,region,y,m){
-  const xn=fcStandardize(model,fcFeats(model,region,y,m,{}));
-  let z=model.logistic.intercept;
-  for(let k=0;k<xn.length;k++)z+=model.logistic.coef[k]*xn[k];
+  const h=fcHist(region,y,m,{},model);
+  const x=[Math.sin(2*Math.PI*m/12),Math.cos(2*Math.PI*m/12),(y-2021)+(m-1)/12,
+           Math.log1p(h.l1),Math.log1p(h.l2),Math.log1p(h.l3),Math.log1p(h.ly),Math.log1p(h.t3),Math.log1p(h.t12)];
+  let z=model.classifier.intercept;
+  for(let i=0;i<model.classifier.coef.length;i++)z+=model.classifier.coef[i]*((x[i]-model.classifier.mu[i])/model.classifier.sd[i]);
   return 1/(1+Math.exp(-Math.max(-30,Math.min(30,z))));
 }
 route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefighter','ems'],(c)=>{
@@ -1010,8 +1091,10 @@ route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefig
   const nY=nextD.getUTCFullYear(),nM=nextD.getUTCMonth()+1;
   const curYm=fcNormYm(curY,curM),nextYm=fcNormYm(nY,nM);
   const cache={};
-  const predThis=Math.round(fcPredict(model,region,curY,curM,cache));
-  const predNext=Math.round(fcPredict(model,region,nY,nM,cache));
+  const rawThis=fcPredict(model,region,curY,curM,cache),rawNext=fcPredict(model,region,nY,nM,cache);
+  if(rawThis==null||rawNext==null){send(c.res,503,{error:'التوقعات غير متاحة حاليًا'});return;}
+  const predThis=Math.round(rawThis);
+  const predNext=Math.round(rawNext);
   const probNext=fcProbAbove(model,region,nY,nM);
   const probThis=fcProbAbove(model,region,curY,curM);
   const histAvg=(m)=>model.regionMonthMean[`${region}|${fcPad(m)}`];
@@ -1044,7 +1127,7 @@ route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefig
       method:'نموذج انحدار مدرّب على أعداد الرصد الشهرية لكل منطقة',
     },
     model:{
-      name:'Ridge regression (log-count) + logistic above-normal',
+      name:'ExtraTrees + ridge blend (log-count)',
       testWindow:model.split.test,
       samples:model.samples,
       metrics:{mae:tm.model.mae,rmse:tm.model.rmse,r2:tm.model.r2,
@@ -1057,7 +1140,7 @@ route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefig
     thisMonth:{ym:curYm,label:AR_MONTHS[curM-1],predicted:predThis,histAvg:Math.round(histAvg(curM)||0),soFar,probAbove:Math.round(probThis*100)},
     nextMonth:{ym:nextYm,label:AR_MONTHS[nM-1],predicted:predNext,histAvg:Math.round(histAvg(nM)||0),probAbove:Math.round(probNext*100)},
     trend,deltaPct,
-    confidence:{level,note:`احتمال نشاط فوق الطبيعي في ${AR_MONTHS[nM-1]}: ${Math.round(probNext*100)}% — من مصنف دقته ${Math.round(tc.model.accuracy*100)}% على بيانات الاختبار`},
+    confidence:{level,note:`احتمال نشاط فوق الطبيعي في ${AR_MONTHS[nM-1]}: ${Math.round(probNext*100)}%`},
   });
 });
 route('POST','/api/analysis',['citizen'],(c)=>{
