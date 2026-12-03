@@ -830,7 +830,24 @@ route('GET','/api/risk/egypt',[],(c)=>{
   let m=null;
   try{m=JSON.parse(fs.readFileSync(p,'utf8'))}catch(e){}
   if(!m||!m.regions||!Array.isArray(m.grid)){send(c.res,503,{error:'نموذج التنبؤ غير متاح حاليًا'});return;}
-  send(c.res,200,{model:m.model,generatedAt:m.generatedAt,dataWindow:m.dataWindow,regions:m.regions,grid:m.grid,metrics:{validation:m.validation,baseline:m.baseline_trailing90},limits:m.limits});
+  // Normalized 0-100 risk index per region (does not touch the stored model):
+  // score = 100 * p30 * min(1, trend / 0.25), trend = n30 / max(1, n1y/12).
+  // trend compares the last 30 days with the region's own monthly average over
+  // the past year; an area running at >=25% of that average counts as fully
+  // active on the second term. p30 alone saturates near 1.0 for most districts.
+  const scored={};
+  for(const [name,v] of Object.entries(m.regions||{})){
+    const o=Object.assign({},v);
+    if(typeof v.p30==='number'){
+      const n30=Number(v.n30)||0, n1y=Number(v.n1y)||0;
+      const trend=n30/Math.max(1,n1y/12);
+      const w=Math.min(1,trend/0.25);
+      o.score=Math.max(0,Math.min(100,Math.round(100*v.p30*w)));
+      o.trend=Math.round(trend*1000)/1000;
+    }
+    scored[name]=o;
+  }
+  send(c.res,200,{model:m.model,generatedAt:m.generatedAt,dataWindow:m.dataWindow,regions:scored,grid:m.grid,metrics:{validation:m.validation,baseline:m.baseline_trailing90},limits:m.limits});
 });
 const FIRMS_WINDOWS={'24h':1,'7d':7,'30d':30,'90d':90,'1y':366};
 
@@ -842,18 +859,33 @@ route('GET','/api/firms/series',['citizen','officer','admin','agency','firefight
   const region=String(c.query.region||'').trim();
   if(!region){send(c.res,200,{regions:Object.keys(m.regionBounds),bounds:m.regionBounds,groups:m.regionGroups||{}});return;}
   const b=m.regionBounds[region];need(b,404,'المنطقة غير معروفة');
-  const days=[7,30,90].includes(Number(c.query.days))?Number(c.query.days):30;
+  const days=[7,14,30,90].includes(Number(c.query.days))?Number(c.query.days):30;
   const endS=new Date().toISOString().slice(0,10);
   const startS=new Date(Date.now()-(days-1)*864e5).toISOString().slice(0,10);
   const [a0,a1,l0,l1]=b;
+  // Optional "exact place": count only detections inside a circle around the
+  // chosen point, optionally limited to one instrument family and to the last
+  // N years of the archive. Same archive, same rows, just filtered.
+  const qlat=Number(c.query.lat), qlon=Number(c.query.lon);
+  const circle=(Number.isFinite(qlat)&&Number.isFinite(qlon)&&[1,5,10,25].includes(Number(c.query.radiusKm)))
+    ?{lat:qlat,lon:qlon,km:Number(c.query.radiusKm)}:null;
+  const src=String(c.query.sources||'all');
+  const insts=src==='modis'?['modis']:src==='viirs'?['viirs_snpp','viirs_noaa20','viirs_noaa21']:['modis','viirs_snpp','viirs_noaa20','viirs_noaa21'];
+  const years=[1,3,5].includes(Number(c.query.years))?Number(c.query.years):5;
+  const yearsFrom=new Date(Date.now()-(years*365)*864e5).toISOString().slice(0,10);
+  const inCircle=(la,lo)=>{if(!circle)return true;
+    const dLat=(la-circle.lat)*111.32, dLon=(lo-circle.lon)*111.32*Math.cos(circle.lat*Math.PI/180);
+    return Math.sqrt(dLat*dLat+dLon*dLon)<=circle.km;};
   const daily={},months={};
   const pattern=Array.from({length:7},()=>[0,0,0,0,0]);
-  for(const inst of['modis','viirs_snpp','viirs_noaa20','viirs_noaa21']){
+  for(const inst of insts){
     const{rows}=firmsRead(`egypt_${inst}_archive.csv`);
     for(const r of rows){
       const d=r.acq_date;if(!d)continue;
       const la=+r.latitude,lo=+r.longitude;
       if(la<a0||la>=a1||lo<l0||lo>=l1)continue;
+      if(!inCircle(la,lo))continue;
+      if(d<yearsFrom)continue;
       if(d>=startS&&d<=endS){daily[d]=(daily[d]||0)+1;
         const dow=(new Date(d+'T00:00:00Z').getUTCDay()+6)%7;
         const t=String(r.acq_time||'').padStart(4,'0');const hh=parseInt(t.slice(0,2),10);
@@ -871,15 +903,17 @@ route('GET','/api/firms/series',['citizen','officer','admin','agency','firefight
   const cur=months[ym(nowD)]||0,prev=months[ym(prevD)]||0,prev2=months[ym(prev2D)]||0;
   // like for like: month-to-date vs the same elapsed days of the previous month
   const prevYm=ym(prevD),elapsed=nowD.getUTCDate();let prevMtd=0;
-  for(const inst of['modis','viirs_snpp','viirs_noaa20','viirs_noaa21']){
+  for(const inst of insts){
     const{rows}=firmsRead(`egypt_${inst}_archive.csv`);
     for(const r of rows){const d=r.acq_date;if(!d)continue;const la=+r.latitude,lo=+r.longitude;
       if(la<a0||la>=a1||lo<l0||lo>=l1)continue;
+      if(!inCircle(la,lo))continue;
+      if(d<yearsFrom)continue;
       if(d.slice(0,7)===prevYm&&+d.slice(8,10)<=elapsed)prevMtd++;}
   }
   const pct=(a,b)=>b===0?null:Math.round((a-b)/b*100);
   const fc=m.regions&&m.regions[region]?{p30:m.regions[region].p30,level:m.regions[region].level,n1y:m.regions[region].n1y}:null;
-  send(c.res,200,{region,days,from:startS,to:endS,total,daily:series,weekly,peakDay:peak,avgPerDay:Math.round(total/days*10)/10,
+  send(c.res,200,{region,days,from:startS,to:endS,point:circle,sources:src,years,total,daily:series,weekly,peakDay:peak,avgPerDay:Math.round(total/days*10)/10,
     thisMonth:{count:cur,deltaPct:pct(cur,prevMtd)},lastMonth:{count:prev,deltaPct:pct(prev,prev2)},forecast:fc,pattern,
     source:'أرشيف FIRMS المحلي (VIIRS/MODIS)'});
 });
@@ -1148,8 +1182,13 @@ route('POST','/api/analysis',['citizen'],(c)=>{
   try{m=JSON.parse(fs.readFileSync(process.env.RISK_MODEL_PATH||path.join(FIRMS_DIR,'..','risk_model.json'),'utf8'))}catch(e){}
   need(m&&m.regionBounds,503,'بيانات النموذج غير متاحة');
   const region=String(c.body.region||'').trim();need(m.regionBounds[region],400,'المنطقة غير معروفة');
-  const days=[7,30,90].includes(Number(c.body.days))?Number(c.body.days):30;
-  const x={id:id('AN'),userId:c.user.id,region,days,at:now(),status:'done'};
+  const days=[7,14,30,90].includes(Number(c.body.days))?Number(c.body.days):30;
+  const lat=Number.isFinite(+c.body.lat)?+c.body.lat:null;
+  const lon=Number.isFinite(+c.body.lon)?+c.body.lon:null;
+  const radiusKm=[1,5,10,25].includes(Number(c.body.radiusKm))?Number(c.body.radiusKm):null;
+  const sources=['all','modis','viirs'].includes(String(c.body.sources||''))?String(c.body.sources):'all';
+  const years=[1,3,5].includes(Number(c.body.years))?Number(c.body.years):5;
+  const x={id:id('AN'),userId:c.user.id,region,days,lat,lon,radiusKm,sources,years,at:now(),status:'done'};
   db.analyses=db.analyses||[];db.analyses.unshift(x);save();send(c.res,201,{analysis:x});
 });
 route('GET','/api/analysis/mine',['citizen'],(c)=>send(c.res,200,{analyses:(db.analyses||[]).filter((a)=>a.userId===c.user.id)}));

@@ -1343,15 +1343,21 @@ class CitizenAnalysisWizard extends StatefulWidget {
 }
 
 class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
-  int step = 0, days = 30;
+  int step = 0, days = 30, years = 5, radiusKm = 5;
   String? region, gov;
+  String sources = 'all';
   bool busy = false;
   String err = '';
-  static const titles = ['المنطقة', 'الفترة', 'مراجعة الطلب'];
-  Future<void> _submit() async {
+  static const titles = ['المنطقة', 'مكان بعينه', 'المدة والبيانات', 'مراجعة الطلب'];
+  static const _radii = [1, 5, 10, 25];
+  static const _years = [1, 3, 5];
+  static const _srcs = ['all', 'modis', 'viirs'];
+  Future<void> _submit(double? la, double? lo) async {
     if (region == null) return;
-    await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => CitizenAnalyzing(region: region!, days: days)));
+    await Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => CitizenAnalyzing(region: region!, days: days, lat: la, lon: lo, radiusKm: radiusKm, sources: sources, years: years)));
   }
+
   Widget _pick(String? value, List<String> items, Map<String, String> labels, ValueChanged<String?> onChanged) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 14),
     decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
@@ -1371,8 +1377,9 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
     final center = b == null ? null : ((b[0] + b[1]) / 2, (b[2] + b[3]) / 2);
     final start = DateTime.now().subtract(Duration(days: days));
     Widget seg(int i) => Expanded(child: Container(height: 4, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: i <= step ? Tf.orangeB : const Color(0xFFE4DCD2), borderRadius: BorderRadius.circular(2))));
+    final srcLabel = sources == 'modis' ? 'MODIS' : sources == 'viirs' ? 'VIIRS' : 'MODIS + VIIRS';
     return [
-      Row(children: [seg(0), seg(1), seg(2)]),
+      Row(children: [for (var i = 0; i < 4; i++) seg(i)]),
       const SizedBox(height: 6),
       Text(titles[step], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
@@ -1388,22 +1395,43 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
         if (polygon != null) SizedBox(height: 190, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RealMapTiles(lat: center?.$1, lon: center?.$2, polygon: polygon, zoom: 11))),
       ],
       if (step == 1) ...[
-        agencyChips(['7 أيام', '30 يوم', '90 يوم'], [7, 30, 90].indexOf(days), (i) => setState(() => days = [7, 30, 90][i])),
-        const SizedBox(height: 10),
-        _anaCard(Row(children: [const Icon(Icons.calendar_month, color: Tf.orangeB, size: 20), const SizedBox(width: 8), Expanded(child: Text('من ${_arDate(start.toIso8601String().substring(0, 10))}', style: const TextStyle(fontWeight: FontWeight.w800))), Expanded(child: Text('إلى ${_arDate(DateTime.now().toIso8601String().substring(0, 10))}', style: const TextStyle(fontWeight: FontWeight.w800), textAlign: TextAlign.end))])),
+        if (center != null) SizedBox(height: 200, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RealMapTiles(lat: center.$1, lon: center.$2, polygon: polygon, zoom: 12))),
+        const SizedBox(height: 8),
+        Text('مركز ${shown(region)} · ${center == null ? 'غير متاح' : '${center.$1.toStringAsFixed(2)}°N, ${center.$2.toStringAsFixed(2)}°E'}', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12.5, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        const Text('نطاق التحليل', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        agencyChips([for (final k in _radii) '$k كم'], _radii.indexOf(radiusKm), (i) => setState(() => radiusKm = _radii[i])),
+        const SizedBox(height: 8),
+        Text('بيتحسب بس النقاط الحرارية جوه دايرة $radiusKm كم حوالين النقطة دي.', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12)),
       ],
       if (step == 2) ...[
+        const Text('مدة التوقع', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        agencyChips(const ['7 أيام', '14 يوم', '30 يوم'], const [7, 14, 30].indexOf(days), (i) => setState(() => days = const [7, 14, 30][i])),
+        const SizedBox(height: 12),
+        const Text('سنين البيانات', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        agencyChips(const ['سنة', '3 سنوات', '5 سنوات'], _years.indexOf(years), (i) => setState(() => years = _years[i])),
+        const SizedBox(height: 12),
+        const Text('المصادر', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        agencyChips(const ['MODIS + VIIRS', 'MODIS', 'VIIRS'], _srcs.indexOf(sources), (i) => setState(() => sources = _srcs[i])),
+      ],
+      if (step == 3) ...[
         _anaCard(Column(children: [
           _anaKv('المنطقة', shown(region)),
+          _anaKv('النطاق', '$radiusKm كم حوالين مركز المنطقة'),
           _anaKv('الفترة', 'آخر $days يوم (${_arDate(start.toIso8601String().substring(0, 10))} - ${_arDate(DateTime.now().toIso8601String().substring(0, 10))})'),
+          _anaKv('البيانات', '$srcLabel · آخر $years ${years == 1 ? 'سنة' : 'سنين'}'),
           _anaKv('الوقت', 'فوري'),
         ])),
       ],
       if (err.isNotEmpty) Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFFCE0E4), borderRadius: BorderRadius.circular(10)), child: Text(err)),
-      primary(busy ? 'جارٍ الإرسال…' : (step < 2 ? 'التالي' : 'إرسال الطلب'), busy ? null : () {
-        if (step < 2) { setState(() => step++); } else { _submit(); }
+      primary(busy ? 'جارٍ الإرسال…' : (step < 3 ? 'التالي' : 'إرسال الطلب'), busy ? null : () {
+        if (step < 3) { setState(() => step++); } else { _submit(center?.$1, center?.$2); }
       }),
-      _ghostBtn(step == 2 ? 'تعديل' : 'رجوع', step == 0 ? () => Navigator.of(context).pop() : () => setState(() => step--)),
+      _ghostBtn(step == 3 ? 'تعديل' : 'رجوع', step == 0 ? () => Navigator.of(context).pop() : () => setState(() => step--)),
     ];
   });
 }
@@ -1508,7 +1536,11 @@ void _showShareSheet(BuildContext context, String region, int days) {
 class CitizenAnalyzing extends StatefulWidget {
   final String region;
   final int days;
-  const CitizenAnalyzing({super.key, required this.region, required this.days});
+  final double? lat, lon;
+  final int radiusKm;
+  final String sources;
+  final int years;
+  const CitizenAnalyzing({super.key, required this.region, required this.days, this.lat, this.lon, this.radiusKm = 5, this.sources = 'all', this.years = 5});
   @override
   State<CitizenAnalyzing> createState() => _CitizenAnalyzingState();
 }
@@ -1526,10 +1558,10 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
 
   Future<void> _run() async {
     try {
-      await Api.call('POST', '/analysis', {'region': widget.region, 'days': widget.days});
+      await Api.call('POST', '/analysis', {'region': widget.region, 'days': widget.days, 'lat': widget.lat, 'lon': widget.lon, 'radiusKm': widget.radiusKm, 'sources': widget.sources, 'years': widget.years});
       if (!mounted) return;
       setState(() => step = 1);
-      await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(widget.region)}&days=${widget.days}');
+      await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(widget.region)}&days=${widget.days}&radiusKm=${widget.radiusKm}&sources=${widget.sources}&years=${widget.years}${widget.lat == null ? '' : '&lat=${widget.lat}&lon=${widget.lon}'}');
       if (!mounted) return;
       setState(() => step = 2);
       await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -1781,6 +1813,7 @@ class CitizenAiMap extends StatelessWidget {
       return [
         ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 260, child: Stack(children: [
           Positioned.fill(child: RealMapTiles(lat: 29.97, lon: 31.3, zoom: 10, blobs: blobs)),
+          Positioned.fill(child: Material(color: Colors.transparent, child: InkWell(onTap: () => openPage(c, const CitizenAiRegions())))),
           Positioned(top: 10, right: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: const Text('توقع 30 يوم · ترتيب نسبي', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)))),
           Positioned(bottom: 8, right: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.rtl, children: [
             for (final e in const [('مرتفع', Color(0xFFE5483C)), ('متوسط', Color(0xFFF2A81D)), ('منخفض', Color(0xFF3B9EFF))]) ...[
@@ -1820,6 +1853,99 @@ class CitizenAiHow extends StatelessWidget {
       Text('نسبة احتمالية لكل منطقة، والمناطق الأعلى عرضة للخطر بتظهر الأول على الخريطة.', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Tf.ink, height: 1.6)),
     ],
   );
+}
+
+
+/// Per-region AI forecast results (design r9c10): the map with each area's risk
+/// index, filter chips and one row per area. Numbers come from the model's p30
+/// weighted by recent activity (see /api/risk/egypt); nothing is hardcoded.
+class CitizenAiRegions extends StatefulWidget {
+  const CitizenAiRegions({super.key});
+  @override
+  State<CitizenAiRegions> createState() => _CitizenAiRegionsState();
+}
+
+class _CitizenAiRegionsState extends State<CitizenAiRegions> {
+  int filter = 0;
+  bool allEgypt = false;
+  static const _bands = ['الكل', 'مرتفع', 'متوسط', 'منخفض'];
+  static String bandLabel(int s) => s >= 80 ? 'خطر مرتفع جدًا' : s >= 60 ? 'خطر مرتفع' : s >= 35 ? 'خطر متوسط' : 'خطر منخفض';
+  static Color bandColor(int s) => s >= 80 ? const Color(0xFFE5483C) : s >= 60 ? const Color(0xFFF0763F) : s >= 35 ? const Color(0xFFF2A81D) : const Color(0xFF3B9EFF);
+  static bool inBand(int s, int f) => f == 0 || (f == 1 && s >= 60) || (f == 2 && s >= 35 && s < 60) || (f == 3 && s < 35);
+  @override
+  Widget build(BuildContext context) => AgencyScreen(
+    title: 'توقع الحرائق · القاهرة',
+    load: () async {
+      final risk = (await Api.call('GET', '/risk/egypt')).cast<String, dynamic>();
+      final ser = (await Api.call('GET', '/firms/series')).cast<String, dynamic>();
+      return {'risk': risk, 'bounds': ser['bounds']};
+    },
+    bottom: (c, d, r) {
+      final all = _rows(d);
+      final cairo = all.where((e) => e.$4).length;
+      return [
+        primary(allEgypt ? 'مناطق القاهرة ($cairo)' : 'كل المناطق (${all.length})', () => setState(() => allEgypt = !allEgypt)),
+      ];
+    },
+    content: (c, d, r) {
+      final rows = _rows(d).where((e) => (allEgypt || e.$4) && inBand(e.$2, filter)).toList();
+      final bounds = ((d['bounds'] as Map?) ?? {}).cast<String, dynamic>();
+      final blobs = <MapBlob>[];
+      for (final e in rows) {
+        final b = (bounds[e.$1] as List?)?.map((x) => (x as num).toDouble()).toList();
+        if (b == null) continue;
+        final cla = (b[0] + b[1]) / 2, clo = (b[2] + b[3]) / 2;
+        if (!allEgypt && (cla < 29.78 || cla > 30.2 || clo < 31.05 || clo > 31.6)) continue;
+        blobs.add(MapBlob(cla, clo, bandColor(e.$2), '${e.$2}%\n${e.$1}'));
+      }
+      return [
+        ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 230, child: Stack(children: [
+          Positioned.fill(child: RealMapTiles(lat: allEgypt ? 26.8 : 29.97, lon: allEgypt ? 30.0 : 31.3, zoom: allEgypt ? 6 : 10, blobs: blobs)),
+          Positioned(top: 10, right: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: const Text('توقع 30 يوم · AI', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)))),
+        ]))),
+        const SizedBox(height: 10),
+        agencyChips(_bands, filter, (i) => setState(() => filter = i)),
+        const SizedBox(height: 6),
+        for (final e in rows.take(allEgypt ? 12 : 40))
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text(e.$1, textAlign: TextAlign.right, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Tf.ink))),
+                Text('${e.$2}%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: bandColor(e.$2))),
+              ]),
+              const SizedBox(height: 6),
+              ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: e.$2 / 100, minHeight: 6, backgroundColor: const Color(0xFFEFE7DC), valueColor: AlwaysStoppedAnimation<Color>(bandColor(e.$2)))),
+              const SizedBox(height: 4),
+              Text(bandLabel(e.$2), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: bandColor(e.$2))),
+            ]),
+          ),
+      ];
+    },
+  );
+
+  /// (name, score, level, inCairo) for every region the model scores.
+  List<(String, int, String, bool)> _rows(Map<String, dynamic> d) {
+    final regs = ((d['risk'] as Map)['regions'] as Map).cast<String, dynamic>();
+    final bounds = ((d['bounds'] as Map?) ?? {}).cast<String, dynamic>();
+    final out = <(String, int, String, bool)>[];
+    regs.forEach((name, v) {
+      if (v is! Map || name == 'القاهرة الكبرى') return;
+      final s = v['score'];
+      if (s is! num) return;
+      final b = (bounds[name] as List?)?.map((x) => (x as num).toDouble()).toList();
+      var cairo = false;
+      if (b != null) {
+        final cla = (b[0] + b[1]) / 2, clo = (b[2] + b[3]) / 2;
+        cairo = cla >= 29.78 && cla <= 30.2 && clo >= 31.05 && clo <= 31.6;
+      }
+      out.add((name, s.round(), '${v['level'] ?? ''}', cairo));
+    });
+    out.sort((a, b) => b.$2.compareTo(a.$2));
+    return out;
+  }
 }
 
 /// Past analyses (design: توقعاتي السابقة), from the real saved list.

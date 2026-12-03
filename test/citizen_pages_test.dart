@@ -69,7 +69,10 @@ void main() {
       expect(find.text('المنطقة'), findsWidgets);
       await tester.tap(find.text('التالي'));
       await tester.pumpAndSettle();
-      expect(find.text('7 أيام'), findsOneWidget);
+      expect(find.text('مكان بعينه'), findsOneWidget, reason: 'design r9c6 exact-place step');
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+      expect(find.text('7 أيام'), findsOneWidget, reason: 'design r9c7 duration and data step');
       for (final w in pages) {
         await tester.pumpWidget(MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: w)));
         await tester.pumpAndSettle();
