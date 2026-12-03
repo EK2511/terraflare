@@ -51,6 +51,13 @@ async function call(method, p, body, token) {
     r = await call('POST', '/incidents', { area: 'فيصل، شارع الملك', notes: 'دخان من عمارة' }, citizen);
     assert.equal(r.status, 201); assert.equal(r.data.incident.lat, null); assert.equal(r.data.incident.lon, null);
     const noCoord = r.data.incident.id;
+    // forward forecast: monthly predictions from the real archive
+    r = await call('GET', '/firms/forecast', null, agency); assert.equal(r.status, 200);
+    assert.ok(Number.isFinite(r.data.thisMonth.predicted) && Number.isFinite(r.data.nextMonth.predicted));
+    assert.ok(r.data.thisMonth.predicted >= r.data.thisMonth.soFar);
+    assert.ok(['rising','falling','stable'].includes(r.data.trend));
+    assert.ok(r.data.basis && r.data.basis.years >= 2 && r.data.basis.method);
+
     // neither coordinates nor area is rejected
     assert.equal((await call('POST', '/incidents', { notes: 'x' }, citizen)).status, 400);
     // coordinate-free incident never breaks nearby/duplicate math

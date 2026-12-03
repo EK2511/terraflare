@@ -241,7 +241,9 @@ class AgencyHome extends StatelessWidget {
             Expanded(child: StatCard('${alerts.length}', 'تحذيرات منشورة')),
           ]),
           const SizedBox(height: 12),
-          Container(
+          GestureDetector(
+            onTap: () => openPage(c, const AgencyForecastPage()),
+            child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               gradient: const LinearGradient(colors: [Color(0xFFFBE4D6), Color(0xFFF7D2B8)], begin: Alignment.topRight, end: Alignment.bottomLeft),
@@ -267,6 +269,7 @@ class AgencyHome extends StatelessWidget {
                     ),
                 ]),
               ],
+            ),
             ),
           ),
           const SizedBox(height: 6),
@@ -1465,6 +1468,71 @@ Widget _readOnly(String text) => Container(
   child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
 );
 
+
+class AgencyForecastPage extends StatelessWidget {
+  const AgencyForecastPage({super.key});
+  @override
+  Widget build(BuildContext c) => AgencyScreen(
+    title: 'توقعات الحرائق',
+    load: () async {
+      Map<String, dynamic>? fc;
+      try {
+        fc = (await Api.call('GET', '/firms/forecast')).cast<String, dynamic>();
+      } catch (_) {
+        fc = null;
+      }
+      return {'forecast': fc, 'risk': await riskModel()};
+    },
+    content: (c, d, reload) {
+      final f = d['forecast'] as Map<String, dynamic>?;
+      if (f == null) {
+        return [emptyState('التوقعات غير متاحة حاليًا.')];
+      }
+      final tm = (f['thisMonth'] as Map).cast<String, dynamic>();
+      final nm = (f['nextMonth'] as Map).cast<String, dynamic>();
+      final basis = (f['basis'] as Map?)?.cast<String, dynamic>() ?? {};
+      final conf = (f['confidence'] as Map?)?.cast<String, dynamic>() ?? {};
+      final trendAr = const {'rising': 'تصاعدي', 'falling': 'تنازلي', 'stable': 'مستقر'}[f['trend']] ?? 'غير متاح';
+      final confAr = const {'high': 'مرتفعة', 'medium': 'متوسطة', 'low': 'منخفضة'}[conf['level']] ?? 'غير متاح';
+      final delta = f['deltaPct'];
+      final deltaTxt = delta == null
+          ? ''
+          : (f['trend'] == 'stable' ? ' · تغيّر أقل من 10%' : ' · ${delta > 0 ? '+' : ''}$delta%');
+      return [
+        Row(children: [
+          Expanded(child: StatCard('${tm['predicted']}', 'رصد متوقع في ${tm['label']}')),
+          const SizedBox(width: 10),
+          Expanded(child: StatCard('${nm['predicted']}', 'رصد متوقع في ${nm['label']}')),
+        ]),
+        const SizedBox(height: 12),
+        agencyRows([
+          ['الاتجاه المتوقع', '$trendAr$deltaTxt'],
+          ['حتى الآن في ${tm['label']}', '${tm['soFar']} رصد'],
+          ['متوسط ${tm['label']} التاريخي', '${tm['histAvg']} رصد'],
+          ['متوسط ${nm['label']} التاريخي', '${nm['histAvg']} رصد'],
+          ['مستوى الثقة', confAr],
+        ]),
+        const SizedBox(height: 10),
+        agencyNote('الأساس: ${basis['method'] ?? 'غير متاح'} · بيانات ${basis['years'] ?? '—'} سنوات حتى ${basis['dataThrough'] ?? 'غير متاح'} (${basis['source'] ?? ''}).'),
+        const SizedBox(height: 6),
+        const Text('التوقع تقدير إحصائي من البيانات التاريخية، وليس رصدًا لحظيًا.', style: TextStyle(fontSize: 11, color: Tf.muted, height: 1.6)),
+        if (d['risk'] != null) ...[
+          const SizedBox(height: 12),
+          const Align(alignment: Alignment.centerRight, child: Text('الأعلى نشاطًا المتوقع (30 يومًا)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, fontVariations: _w800))),
+          const SizedBox(height: 6),
+          for (final (i, e) in topRiskRegions((d['risk'] as Map).cast<String, dynamic>()).take(3).indexed)
+            EdgeCard(
+              e.key,
+              subtitle: 'الترتيب النسبي بين المناطق: #${i + 1}',
+              chip: shown(e.value['level']),
+              edge: _sevColor(e.value['level'] == 'مرتفع' ? 'high' : (e.value['level'] == 'متوسط' ? 'medium' : 'low')),
+              onTap: () => openPage(c, AgencyRegionRiskPage(name: e.key, data: e.value)),
+            ),
+        ],
+      ];
+    },
+  );
+}
 
 class AgencyForecastTab extends StatelessWidget {
   const AgencyForecastTab({super.key});

@@ -87,6 +87,37 @@ void main(){
   expect(find.text('تقدير المتطلبات غير متاح حاليًا.'),findsOneWidget);
   expect(find.text('لا توجد طلبات موارد مسجّلة على الحادث.'),findsOneWidget);
  });
+ for(final size in [const Size(360,800),const Size(390,844),const Size(800,1280)]){
+ testWidgets('agency forecast page ${size.width.toInt()}x${size.height.toInt()}: monthly predictions, trend, no overflow',(tester)async{
+  tester.view.physicalSize=size;tester.view.devicePixelRatio=1;addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+  Api.user={'id':'self','role':'agency','name':'اختبار'};
+  Api.client=MockClient((r)async{
+   if(r.url.path=='/api/firms/forecast')return http.Response(jsonEncode({'generatedAt':'2026-12-03T00:00:00Z','basis':{'years':6,'dataThrough':'2026-12-01','source':'أرشيف FIRMS المحلي (VIIRS/MODIS)','method':'متوسط نفس الشهر عبر السنوات معدّلًا بوتيرة آخر 3 شهور'},'thisMonth':{'ym':'2026-12','label':'ديسمبر','predicted':4015,'histAvg':4524,'soFar':60},'nextMonth':{'ym':'2027-01','label':'يناير','predicted':4903,'histAvg':5524},'trend':'rising','deltaPct':22,'confidence':{'level':'high','note':'مبني على تباين 5 سنوات من بيانات نفس الشهر'}}),200,headers:{'content-type':'application/json; charset=utf-8'});
+   return http.Response(jsonEncode(payload(r.url.path)),200,headers:{'content-type':'application/json; charset=utf-8'});
+  });
+  await tester.pumpWidget(const MaterialApp(home:Directionality(textDirection:TextDirection.rtl,child:AgencyForecastPage())));
+  await tester.pumpAndSettle();expect(tester.takeException(),isNull);
+  expect(find.text('توقعات الحرائق'),findsOneWidget);
+  expect(find.text('4015'),findsOneWidget);
+  expect(find.text('4903'),findsOneWidget);
+  expect(find.textContaining('تصاعدي'),findsWidgets);
+  expect(find.text('مرتفعة'),findsOneWidget);
+  final scroll=find.byType(ListView);if(scroll.evaluate().isNotEmpty){await tester.drag(scroll.first,const Offset(0,-500));await tester.pumpAndSettle();expect(tester.takeException(),isNull);}
+  expect(find.text('التوقع تقدير إحصائي من البيانات التاريخية، وليس رصدًا لحظيًا.'),findsOneWidget);
+  await tester.pumpWidget(const SizedBox.shrink());
+ });
+ }
+ testWidgets('agency forecast unavailable stays honest',(tester)async{
+  tester.view.physicalSize=const Size(390,844);tester.view.devicePixelRatio=1;addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+  Api.user={'id':'self','role':'agency','name':'اختبار'};
+  Api.client=MockClient((r)async{
+   if(r.url.path=='/api/firms/forecast')return http.Response(jsonEncode({'error':'x'}),503,headers:{'content-type':'application/json; charset=utf-8'});
+   return http.Response(jsonEncode(payload(r.url.path)),200,headers:{'content-type':'application/json; charset=utf-8'});
+  });
+  await tester.pumpWidget(const MaterialApp(home:Directionality(textDirection:TextDirection.rtl,child:AgencyForecastPage())));
+  await tester.pumpAndSettle();expect(tester.takeException(),isNull);
+  expect(find.text('التوقعات غير متاحة حاليًا.'),findsOneWidget);
+ });
  testWidgets('agency resource form persists via API and returns safely',(tester)async{
  String? submitted;Api.client=MockClient((r)async{if(r.method=='POST')submitted=r.url.path;return http.Response(jsonEncode(payload(r.url.path)),200,headers:{'content-type':'application/json; charset=utf-8'});});
  await tester.pumpWidget(const MaterialApp(home:Directionality(textDirection:TextDirection.rtl,child:AgencyResources())));await tester.pumpAndSettle();await tester.tap(find.text('تسجيل توفير الموارد'));await tester.pumpAndSettle();await tester.enterText(find.byType(TextFormField),'تم توفير المعدات');await tester.tap(find.text('مراجعة وتأكيد'));await tester.pumpAndSettle();await tester.tap(find.text('تأكيد'));await tester.pumpAndSettle();expect(submitted,'/api/agency/resources/r/fulfill');expect(find.byType(SubmitPage),findsNothing);

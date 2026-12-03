@@ -882,6 +882,55 @@ route('GET','/api/firms/series',['citizen','officer','admin','agency','firefight
     thisMonth:{count:cur,deltaPct:pct(cur,prevMtd)},lastMonth:{count:prev,deltaPct:pct(prev,prev2)},forecast:fc,pattern,
     source:'أرشيف FIRMS المحلي (VIIRS/MODIS)'});
 });
+// Forward-looking fire forecast: expected detections this month and next month,
+// derived only from the local multi-year FIRMS archive (same-calendar-month
+// averages adjusted by the recent-3-month pace). No ML claims; basis is returned
+// so the UI can state exactly where the numbers come from.
+const AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefighter','ems'],(c)=>{
+  const months={};let lastDate='';
+  for(const inst of['modis','viirs_snpp','viirs_noaa20','viirs_noaa21']){
+    const{rows}=firmsRead(`egypt_${inst}_archive.csv`);
+    if(!rows.length){send(c.res,503,{error:'التوقعات غير متاحة حاليًا'});return;}
+    for(const r of rows){const d=r.acq_date;if(!d)continue;const ym=d.slice(0,7);months[ym]=(months[ym]||0)+1;if(d>lastDate)lastDate=d;}
+  }
+  const now=new Date();
+  const curM=now.getUTCMonth(),curY=now.getUTCFullYear();
+  const nextD=new Date(Date.UTC(curY,curM+1,1));
+  const pad=(n)=>String(n).padStart(2,'0');
+  const curYm=`${curY}-${pad(curM+1)}`,nextYm=`${nextD.getUTCFullYear()}-${pad(nextD.getUTCMonth()+1)}`;
+  // same calendar month across archive years
+  const sameMonth=(m)=>Object.keys(months).filter((ym)=>Number(ym.slice(5,7))===m+1).sort();
+  const vals=(m)=>sameMonth(m).map((ym)=>months[ym]);
+  const avg=(a)=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+  // recent pace: trailing 3 full calendar months vs the same 3 months in prior years
+  const trailingYms=[];for(let k=1;k<=3;k++){const t=new Date(Date.UTC(curY,curM-k,1));trailingYms.push(`${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}`);}
+  const recent=trailingYms.reduce((a,ym)=>a+(months[ym]||0),0);
+  let histRecent=0,histRecentN=0;
+  for(const ym of trailingYms){const m=Number(ym.slice(5,7))-1;const v=vals(m);if(v.length){histRecent+=avg(v);histRecentN++;}}
+  let pace=histRecentN===3&&histRecent>0?recent/histRecent:1;
+  if(!Number.isFinite(pace))pace=1;pace=Math.min(2,Math.max(0.5,pace));
+  const curAvg=avg(vals(curM)),nextAvg=avg(vals(nextD.getUTCMonth()));
+  if(curAvg==null||nextAvg==null){send(c.res,503,{error:'التوقعات غير متاحة حاليًا'});return;}
+  const predictedThis=Math.max(months[curYm]||0,Math.round(curAvg*pace));
+  const predictedNext=Math.round(nextAvg*pace);
+  const deltaPct=predictedThis>0?Math.round((predictedNext-predictedThis)/predictedThis*100):null;
+  const trend=deltaPct==null||Math.abs(deltaPct)<10?'stable':deltaPct>0?'rising':'falling';
+  // confidence from year-to-year spread of the next month's historical values
+  const nv=vals(nextD.getUTCMonth());
+  const mean=avg(nv)||0;const sd=nv.length>1?Math.sqrt(nv.reduce((a,x)=>a+(x-mean)*(x-mean),0)/(nv.length-1)):0;
+  const cv=mean>0?sd/mean:1;
+  const level=nv.length<2||cv>=0.7?'low':cv>=0.35?'medium':'high';
+  const years=new Set(Object.keys(months).map((ym)=>ym.slice(0,4))).size;
+  send(c.res,200,{
+    generatedAt:new Date().toISOString(),
+    basis:{years,dataThrough:lastDate,source:'أرشيف FIRMS المحلي (VIIRS/MODIS)',method:'متوسط نفس الشهر عبر السنوات معدّلًا بوتيرة آخر 3 شهور'},
+    thisMonth:{ym:curYm,label:AR_MONTHS[curM],predicted:predictedThis,histAvg:Math.round(curAvg),soFar:months[curYm]||0},
+    nextMonth:{ym:nextYm,label:AR_MONTHS[nextD.getUTCMonth()],predicted:predictedNext,histAvg:Math.round(nextAvg)},
+    trend,deltaPct,
+    confidence:{level,note:`مبني على تباين ${nv.length} سنوات من بيانات نفس الشهر`},
+  });
+});
 route('POST','/api/analysis',['citizen'],(c)=>{
   let m=null;
   try{m=JSON.parse(fs.readFileSync(process.env.RISK_MODEL_PATH||path.join(FIRMS_DIR,'..','risk_model.json'),'utf8'))}catch(e){}
