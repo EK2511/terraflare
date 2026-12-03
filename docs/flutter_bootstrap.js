@@ -39,6 +39,6 @@ _flutter.buildConfig = {"engineRevision":"035316565ad77281a75305515e4682e6c4c6f7
 _flutter.loader.load({
   config: {canvasKitBaseUrl: "canvaskit/"},
   serviceWorkerSettings: {
-    serviceWorkerVersion: "699580793"
+    serviceWorkerVersion: "6995807921"
   }
 });
