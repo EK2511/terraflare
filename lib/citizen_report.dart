@@ -10,7 +10,6 @@ import 'admin_flow.dart' show ResultScreen;
 import 'agency.dart';
 import 'api.dart';
 import 'design.dart';
-import 'shared_screens.dart' show DarkStatusScreen;
 import 'roles.dart' show primary, openPage, statusNames, shown, emptyState, IncidentDetail, UpdateForm, ProfileForm, PasswordForm, SavedAreas, SafetyPage;
 import 'platform/perm_stub.dart' if (dart.library.js_interop) 'platform/perm_web.dart' as perm;
 import 'platform/open_stub.dart' if (dart.library.js_interop) 'platform/open_web.dart' as opener;
@@ -1406,9 +1405,11 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
         Text('بيتحسب بس النقاط الحرارية جوه دايرة $radiusKm كم حوالين النقطة دي.', textAlign: TextAlign.right, style: const TextStyle(color: Tf.muted, fontSize: 12)),
       ],
       if (step == 2) ...[
-        const Text('مدة التوقع', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
+        const Text('فترة البيانات', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         agencyChips(const ['7 أيام', '14 يوم', '30 يوم'], const [7, 14, 30].indexOf(days), (i) => setState(() => days = const [7, 14, 30][i])),
+        const SizedBox(height: 6),
+        const Text('التوقع نفسه لـ 30 يوم قدام؛ الاختيار ده بيحدد فترة البيانات اللي بيتحسب عليها.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontSize: 12)),
         const SizedBox(height: 12),
         const Text('سنين البيانات', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
@@ -1566,15 +1567,12 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
       setState(() => step = 2);
       await Future<void>.delayed(const Duration(milliseconds: 600));
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (ctx) => DarkStatusScreen(
-        icon: Icons.check,
-        green: true,
-        title: 'التقرير جاهز',
-        subtitle: 'هنبعتلك إشعار بالنتيجة',
-        primary: 'عرض النتائج',
-        onPrimary: () => Navigator.of(ctx).pushReplacement(MaterialPageRoute(builder: (_) => CitizenAnalysisResult(region: widget.region, days: widget.days))),
-        secondary: 'تحليلاتي',
-        onSecondary: () => Navigator.of(ctx).popUntil((r) => r.isFirst),
+      // The prediction the citizen asked for: the model's risk index per area,
+      // filtered and ranked (design r9c10). The historical counts stay reachable
+      // from "توقعاتي السابقة".
+      final src = widget.sources == 'modis' ? 'MODIS' : widget.sources == 'viirs' ? 'VIIRS' : 'MODIS + VIIRS';
+      await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => CitizenAiRegions(
+        summary: 'توقع ${widget.region} · بيانات آخر ${widget.days} يوم · $src · آخر ${widget.years} ${widget.years == 1 ? 'سنة' : 'سنين'} · نطاق ${widget.radiusKm} كم',
       )));
     } catch (e) {
       if (mounted) setState(() => err = '$e');
@@ -1860,7 +1858,9 @@ class CitizenAiHow extends StatelessWidget {
 /// index, filter chips and one row per area. Numbers come from the model's p30
 /// weighted by recent activity (see /api/risk/egypt); nothing is hardcoded.
 class CitizenAiRegions extends StatefulWidget {
-  const CitizenAiRegions({super.key});
+  const CitizenAiRegions({super.key, this.summary});
+  /// What the wizard asked for, shown so the choices are visible on the result.
+  final String? summary;
   @override
   State<CitizenAiRegions> createState() => _CitizenAiRegionsState();
 }
@@ -1899,6 +1899,10 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
         blobs.add(MapBlob(cla, clo, bandColor(e.$2), '${e.$2}%\n${e.$1}'));
       }
       return [
+        if (widget.summary != null) Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(widget.summary!, textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Tf.muted)),
+        ),
         ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 230, child: Stack(children: [
           Positioned.fill(child: RealMapTiles(lat: allEgypt ? 26.8 : 29.97, lon: allEgypt ? 30.0 : 31.3, zoom: allEgypt ? 6 : 10, blobs: blobs)),
           Positioned(top: 10, right: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: const Text('توقع 30 يوم · AI', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)))),

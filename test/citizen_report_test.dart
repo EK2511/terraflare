@@ -212,6 +212,12 @@ void analysisResultViews() {
     var posted = false;
     Api.client = MockClient((r) async {
       if (r.method == 'POST' && r.url.path == '/api/analysis') posted = true;
+      if (r.url.path == '/api/risk/egypt') {
+        return http.Response(jsonEncode({'regions': {'المعادي': {'p30': .999, 'score': 84, 'level': 'مرتفع'}}}), 200, headers: {'content-type': 'application/json'});
+      }
+      if (r.url.path == '/api/firms/series') {
+        return http.Response(jsonEncode({'bounds': {'المعادي': [29.93, 29.99, 31.24, 31.30]}}), 200, headers: {'content-type': 'application/json'});
+      }
       return http.Response(jsonEncode({'analysis': {'id': 'AN-1'}, 'total': 0, 'daily': [], 'weekly': []}), r.method == 'POST' ? 201 : 200, headers: {'content-type': 'application/json'});
     });
     tester.view.physicalSize = const Size(390, 844);
@@ -226,7 +232,6 @@ void analysisResultViews() {
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
     expect(posted, isTrue);
-    expect(find.text('التقرير جاهز'), findsOneWidget);
-    expect(find.text('عرض النتائج'), findsOneWidget);
+    expect(find.textContaining('توقع الحرائق'), findsWidgets, reason: 'submit lands on the prediction results, not the old analysis');
   });
 }
