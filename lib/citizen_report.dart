@@ -1761,6 +1761,7 @@ class CitizenAiMap extends StatelessWidget {
     bottom: (c, d, r) => [
       primary('توقع جديد', () => openPage(c, const CitizenAnalysisWizard())),
       AgencyGhost('توقعاتي السابقة', () => openPage(c, const CitizenPrevious())),
+      AgencyGhost('كيف بيشتغل التوقع؟', () => openPage(c, const CitizenAiHow())),
     ],
     content: (c, d, r) {
       final regs = ((d['risk'] as Map)['regions'] as Map).cast<String, dynamic>();
@@ -1795,6 +1796,29 @@ class CitizenAiMap extends StatelessWidget {
         const SizedBox(height: 8),
       ];
     },
+  );
+}
+
+/// How the forecast works (design r9c4 third button). Plain description of the
+/// real pipeline: FIRMS VIIRS/MODIS history in, 30-day probability per area out.
+class CitizenAiHow extends StatelessWidget {
+  const CitizenAiHow({super.key});
+  @override
+  Widget build(BuildContext context) => AgencyScreen(
+    title: 'كيف بيشتغل التوقع؟',
+    content: (c, d, r) => const [
+      Text('المصدر', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Tf.muted)),
+      SizedBox(height: 6),
+      Text('بيانات VIIRS وMODIS من FIRMS: نقاط الحرارة المسجلة في المنطقة على مدار السنين.', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Tf.ink, height: 1.6)),
+      SizedBox(height: 16),
+      Text('المدة', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Tf.muted)),
+      SizedBox(height: 6),
+      Text('التوقع لـ 30 يوم قدام، مقارنة بأرشيف الحرائق نفسه في نفس المنطقة.', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Tf.ink, height: 1.6)),
+      SizedBox(height: 16),
+      Text('النتيجة', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Tf.muted)),
+      SizedBox(height: 6),
+      Text('نسبة احتمالية لكل منطقة، والمناطق الأعلى عرضة للخطر بتظهر الأول على الخريطة.', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Tf.ink, height: 1.6)),
+    ],
   );
 }
 

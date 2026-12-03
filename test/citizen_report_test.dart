@@ -197,7 +197,7 @@ void analysisResultViews() {
       expect(find.text('رجوع ›'), findsOneWidget);
       expect(find.text('توقعاتي السابقة'), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(find.textContaining('كيف بيشتغل التوقع'), findsNothing, reason: 'no explanatory sheet on the map screen');
+      expect(find.text('كيف بيشتغل التوقع؟'), findsOneWidget, reason: 'design r9c4 third button');
       await show(const CitizenAnalysisResult(region: 'المعادي', days: 7));
       expect(find.text('مفيش حرائق مرصودة'), findsOneWidget);
       expect(find.text('نتائج التحليل'), findsOneWidget);
