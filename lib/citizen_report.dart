@@ -1905,7 +1905,7 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
       final cairo = all.where((e) => e.$4).length;
       final gl = '${d['gov'] ?? 'القاهرة'}';
       return [
-        primary(allEgypt ? 'مناطق $gl ($cairo)' : 'كل المناطق (${all.length})', () => setState(() => allEgypt = !allEgypt)),
+        primary(allEgypt ? 'عرض مناطق $gl ($cairo)' : 'عرض كل مصر (${all.length} منطقة)', () => setState(() => allEgypt = !allEgypt)),
       ];
     },
     content: (c, d, r) {
@@ -1925,8 +1925,15 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
         blobs.add(MapBlob(cla, clo, bandColor(e.$2), '${e.$2}\n${e.$1}'));
       }
       return [
-        if (widget.series != null) _pickedCard(d),
-        _topCard(d),
+        Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))]),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (widget.series != null) ...[_pickedBody(d), const Divider(height: 22, color: Color(0xFFEFE7DC))],
+            _topBody(d),
+          ]),
+        ),
         ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 230, child: Stack(children: [
           Positioned.fill(child: RealMapTiles(lat: mLat, lon: mLon, zoom: allEgypt ? 6 : 10, blobs: blobs)),
           Positioned(top: 10, right: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC110F0E), borderRadius: BorderRadius.circular(12)), child: const Text('توقع 30 يوم · AI', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)))),
@@ -1955,16 +1962,12 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
   );
 
   /// Detections for exactly what the citizen picked (area, window, years, sources, radius).
-  Widget _pickedCard(Map<String, dynamic> d) {
+  Widget _pickedBody(Map<String, dynamic> d) {
     final s = widget.series!;
     final mine = _rows(d).where((e) => e.$1 == widget.region).toList();
     final daily = [for (final x in ((s['daily'] as List?) ?? [])) ((x as Map)['count'] as num?) ?? 0];
     final total = (s['total'] as num?)?.toInt() ?? 0;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))]),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const Expanded(child: Text('الرصد حسب اختياراتك', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.muted))),
           Text(widget.region ?? '', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Tf.ink)),
@@ -1980,13 +1983,12 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
         else ...[const SizedBox(height: 4), MiniLineChart(daily, height: 56)],
         const SizedBox(height: 4),
         if (widget.summary != null) Text(widget.summary!, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Tf.muted)),
-      ]),
-    );
+    ]);
   }
 
   /// Top-risk card: the leading area's score plus a comparison bar chart of the
   /// strongest areas (design r8c6/r8c7 chart language, real model scores).
-  Widget _topCard(Map<String, dynamic> d) {
+  Widget _topBody(Map<String, dynamic> d) {
     final scoped = _rows(d).where((e) => allEgypt || e.$4).toList();
     final rows = scoped.take(6).toList();
     if (!allEgypt && widget.region != null && rows.isNotEmpty && !rows.any((e) => e.$1 == widget.region)) {
@@ -1995,13 +1997,10 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
     }
     if (rows.isEmpty) return const SizedBox.shrink();
     final top = rows.first;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))]),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final gl = '${d['gov'] ?? 'القاهرة'}';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: Text('أعلى المناطق خطرًا', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.muted))),
+          Expanded(child: Text(allEgypt ? 'أعلى المناطق خطرًا في مصر' : 'أعلى المناطق خطرًا في $gl', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.muted))),
           Text(top.$1, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Tf.ink)),
         ]),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -2013,8 +2012,7 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
         MiniBarChart([for (final e in rows) (e.$1, e.$2)], height: 96),
         const SizedBox(height: 2),
         const Text('مؤشر الخطر الإقليمي من 100 · توقع 30 يوم · لا يتأثر باختيارات البيانات', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Tf.muted)),
-      ]),
-    );
+    ]);
   }
 
   /// (name, score, level, inCairo) for every region the model scores.
