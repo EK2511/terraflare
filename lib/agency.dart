@@ -149,7 +149,7 @@ Widget agencyRows(List<List<String>> rows) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
-              Text(rows[i][0], style: const TextStyle(color: Tf.muted, fontSize: 13)),
+              Expanded(child: Text(rows[i][0], style: const TextStyle(color: Tf.muted, fontSize: 13))),
               const SizedBox(width: 12),
               Expanded(child: Text(rows[i][1], textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800, fontVariations: _w800, fontSize: 13))),
             ],
@@ -1469,20 +1469,28 @@ Widget _readOnly(String text) => Container(
 );
 
 
-class AgencyForecastPage extends StatelessWidget {
+class AgencyForecastPage extends StatefulWidget {
   const AgencyForecastPage({super.key});
+  @override
+  State<AgencyForecastPage> createState() => _AgencyForecastPageState();
+}
+
+class _AgencyForecastPageState extends State<AgencyForecastPage> {
+  String region = 'كل مصر';
+  Future<Map<String, dynamic>> _load() async {
+    Map<String, dynamic>? fc;
+    try {
+      fc = (await Api.call('GET', '/firms/forecast?region=${Uri.encodeQueryComponent(region)}')).cast<String, dynamic>();
+    } catch (_) {
+      fc = null;
+    }
+    return {'forecast': fc, 'risk': await riskModel()};
+  }
+
   @override
   Widget build(BuildContext c) => AgencyScreen(
     title: 'توقعات الحرائق',
-    load: () async {
-      Map<String, dynamic>? fc;
-      try {
-        fc = (await Api.call('GET', '/firms/forecast')).cast<String, dynamic>();
-      } catch (_) {
-        fc = null;
-      }
-      return {'forecast': fc, 'risk': await riskModel()};
-    },
+    load: _load,
     content: (c, d, reload) {
       final f = d['forecast'] as Map<String, dynamic>?;
       if (f == null) {
@@ -1492,13 +1500,57 @@ class AgencyForecastPage extends StatelessWidget {
       final nm = (f['nextMonth'] as Map).cast<String, dynamic>();
       final basis = (f['basis'] as Map?)?.cast<String, dynamic>() ?? {};
       final conf = (f['confidence'] as Map?)?.cast<String, dynamic>() ?? {};
+      final mdl = (f['model'] as Map?)?.cast<String, dynamic>() ?? {};
+      final mtr = (mdl['metrics'] as Map?)?.cast<String, dynamic>() ?? {};
+      final base = (mdl['baseline'] as Map?)?.cast<String, dynamic>() ?? {};
+      final picker = ((f['pickerRegions'] as List?) ?? const []).cast<String>();
+      if (picker.isNotEmpty && !picker.contains(region)) region = picker.first;
+      final hist = ((f['history'] as List?) ?? const []).cast<Map>();
       final trendAr = const {'rising': 'تصاعدي', 'falling': 'تنازلي', 'stable': 'مستقر'}[f['trend']] ?? 'غير متاح';
       final confAr = const {'high': 'مرتفعة', 'medium': 'متوسطة', 'low': 'منخفضة'}[conf['level']] ?? 'غير متاح';
+      String aboveAr(int? v) => v == null ? 'غير متاح' : (v >= 65 ? 'مرتفع' : (v >= 40 ? 'متوسط' : 'منخفض'));
       final delta = f['deltaPct'];
       final deltaTxt = delta == null
           ? ''
           : (f['trend'] == 'stable' ? ' · تغيّر أقل من 10%' : ' · ${delta > 0 ? '+' : ''}$delta%');
+      const monthsShort = ['يناير', 'فبرا', 'مارس', 'أبري', 'مايو', 'يوني', 'يوليو', 'أغسط', 'سبتم', 'أكتو', 'نوفم', 'ديس'];
+      String shortLabel(String ym) {
+        final m = int.tryParse(ym.substring(5, 7)) ?? 1;
+        return monthsShort[m - 1];
+      }
+      final bars = <(String, num, bool)>[
+        for (final h in hist)
+          if (h['count'] != null) (shortLabel('${h['ym']}'), h['count'] as num, false),
+        (shortLabel('${tm['ym']}'), tm['predicted'] as num, true),
+        (shortLabel('${nm['ym']}'), nm['predicted'] as num, true),
+      ];
+      final mae = mtr['mae'];
+      final r2 = mtr['r2'];
+      final bMae = base['mae'];
+      final pr = ((mdl['perRegion'] as Map?)?[region] as Map?)?.cast<String, dynamic>();
+      final prMae = pr?['model_mae'];
+      final prBase = pr?['baseline_mae'];
       return [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: region,
+              items: [
+                for (final r in picker)
+                  DropdownMenuItem(value: r, child: Text('المنطقة: $r', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Tf.ink))),
+              ],
+              onChanged: (v) {
+                if (v == null || v == region) return;
+                setState(() => region = v);
+                reload();
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Row(children: [
           Expanded(child: StatCard('${tm['predicted']}', 'رصد متوقع في ${tm['label']}')),
           const SizedBox(width: 10),
@@ -1507,15 +1559,49 @@ class AgencyForecastPage extends StatelessWidget {
         const SizedBox(height: 12),
         agencyRows([
           ['الاتجاه المتوقع', '$trendAr$deltaTxt'],
-          ['حتى الآن في ${tm['label']}', '${tm['soFar']} رصد'],
+          ['حتى الآن في ${tm['label']}', '${tm['soFar'] ?? 0} رصد'],
           ['متوسط ${tm['label']} التاريخي', '${tm['histAvg']} رصد'],
           ['متوسط ${nm['label']} التاريخي', '${nm['histAvg']} رصد'],
+          ['احتمال نشاط فوق الطبيعي في ${nm['label']}', aboveAr(nm['probAbove'] as int?)],
           ['مستوى الثقة', confAr],
         ]),
+        const SizedBox(height: 14),
+        if (bars.length > 2) ...[
+          const Align(alignment: Alignment.centerRight, child: Text('آخر 6 شهور فعلية + توقع الشهرين الجاري والقادم', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, fontVariations: _w800))),
+          const SizedBox(height: 8),
+          ForecastBars(bars),
+          const SizedBox(height: 6),
+          Row(textDirection: TextDirection.rtl, children: [
+            Container(width: 10, height: 10, decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), color: Tf.orangeA)),
+            const SizedBox(width: 5),
+            const Text('فعلي', style: TextStyle(fontSize: 11, color: Tf.muted)),
+            const SizedBox(width: 14),
+            Container(width: 10, height: 10, decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), color: _fcGreen)),
+            const SizedBox(width: 5),
+            const Text('توقع النموذج', style: TextStyle(fontSize: 11, color: Tf.muted)),
+          ]),
+        ],
         const SizedBox(height: 10),
         agencyNote('الأساس: ${basis['method'] ?? 'غير متاح'} · بيانات ${basis['years'] ?? '—'} سنوات حتى ${basis['dataThrough'] ?? 'غير متاح'} (${basis['source'] ?? ''}).'),
-        const SizedBox(height: 6),
-        const Text('التوقع تقدير إحصائي من البيانات التاريخية، وليس رصدًا لحظيًا.', style: TextStyle(fontSize: 11, color: Tf.muted, height: 1.6)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('دقة النموذج على بيانات اختبار لم يرها أثناء التدريب', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.ink, fontVariations: _w800)),
+            const SizedBox(height: 6),
+            Text('${mdl['testWindow'] ?? '—'} · ${(mdl['samples'] as Map?)?['test'] ?? '—'} عينة اختبار', style: const TextStyle(fontSize: 11, color: Tf.muted)),
+            const SizedBox(height: 6),
+            Text(
+              prMae != null
+                  ? 'متوسط الخطأ في $region: $prMae رصد للشهر، مقابل ${prBase ?? 'غير متاح'} للخط الأساسي (متوسط نفس الشهر تاريخيًا). معامل التحديد R² للنموذج كله ${r2 ?? 'غير متاح'} (متوسط الخطأ ${mae ?? 'غير متاح'} على كل المناطق).'
+                  : 'متوسط الخطأ ${mae ?? 'غير متاح'} رصد للمنطقة/الشهر، معامل التحديد R² ${r2 ?? 'غير متاح'}. الخط الأساسي (متوسط نفس الشهر تاريخيًا) متوسط خطأه ${bMae ?? 'غير متاح'}.',
+              style: const TextStyle(fontSize: 11.5, color: Tf.ink, height: 1.7),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        const Text('التوقع من نموذج تعلّم آلي مدرّب على أرشيف FIRMS التاريخي، وليس رصدًا لحظيًا.', style: TextStyle(fontSize: 11, color: Tf.muted, height: 1.6)),
         if (d['risk'] != null) ...[
           const SizedBox(height: 12),
           const Align(alignment: Alignment.centerRight, child: Text('الأعلى نشاطًا المتوقع (30 يومًا)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, fontVariations: _w800))),
@@ -1532,6 +1618,48 @@ class AgencyForecastPage extends StatelessWidget {
       ];
     },
   );
+}
+
+const _fcGreen = Color(0xFF2F6B57);
+
+/// Bars for recent actual months plus the model's next two monthly predictions.
+class ForecastBars extends StatelessWidget {
+  final List<(String, num, bool)> items;
+  const ForecastBars(this.items, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final mx = items.fold<num>(0, (a, b) => b.$2 > a ? b.$2 : a);
+    return SizedBox(
+      height: 130,
+      child: Row(
+        textDirection: TextDirection.ltr,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final it in items)
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text('${it.$2}', style: const TextStyle(fontSize: 10, color: Tf.muted)),
+                  const SizedBox(height: 3),
+                  Container(
+                    height: mx == 0 ? 2 : 84 * (it.$2 / mx).clamp(0.04, 1.0),
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                      color: it.$3 ? _fcGreen : null,
+                      gradient: it.$3 ? null : const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Tf.orangeA, Tf.orangeB]),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  SizedBox(height: 14, child: FittedBox(fit: BoxFit.scaleDown, child: Text(it.$1, style: const TextStyle(fontSize: 9, color: Tf.muted), maxLines: 1))),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class AgencyForecastTab extends StatelessWidget {

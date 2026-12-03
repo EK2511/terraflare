@@ -87,23 +87,34 @@ void main(){
   expect(find.text('تقدير المتطلبات غير متاح حاليًا.'),findsOneWidget);
   expect(find.text('لا توجد طلبات موارد مسجّلة على الحادث.'),findsOneWidget);
  });
+ String? lastRegion;
  for(final size in [const Size(360,800),const Size(390,844),const Size(800,1280)]){
  testWidgets('agency forecast page ${size.width.toInt()}x${size.height.toInt()}: monthly predictions, trend, no overflow',(tester)async{
   tester.view.physicalSize=size;tester.view.devicePixelRatio=1;addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
   Api.user={'id':'self','role':'agency','name':'اختبار'};
   Api.client=MockClient((r)async{
-   if(r.url.path=='/api/firms/forecast')return http.Response(jsonEncode({'generatedAt':'2026-12-03T00:00:00Z','basis':{'years':6,'dataThrough':'2026-12-01','source':'أرشيف FIRMS المحلي (VIIRS/MODIS)','method':'متوسط نفس الشهر عبر السنوات معدّلًا بوتيرة آخر 3 شهور'},'thisMonth':{'ym':'2026-12','label':'ديسمبر','predicted':4015,'histAvg':4524,'soFar':60},'nextMonth':{'ym':'2027-01','label':'يناير','predicted':4903,'histAvg':5524},'trend':'rising','deltaPct':22,'confidence':{'level':'high','note':'مبني على تباين 5 سنوات من بيانات نفس الشهر'}}),200,headers:{'content-type':'application/json; charset=utf-8'});
+   if(r.url.path=='/api/firms/forecast'){lastRegion=r.url.queryParameters['region'];final isCairo=lastRegion=='القاهرة';return http.Response(jsonEncode({'generatedAt':'2026-12-03T00:00:00Z','region':lastRegion,'pickerRegions':['كل مصر','القاهرة'],'basis':{'years':5,'dataThrough':'2026-12-01','source':'أرشيف FIRMS المحلي (VIIRS/MODIS)','method':'نموذج انحدار مدرّب على أعداد الرصد الشهرية لكل منطقة'},'model':{'testWindow':'2025-12..2026-11','samples':{'train':8280,'test':2760},'metrics':{'mae':4.43,'rmse':30.6,'r2':0.9845},'baseline':{'mae':6.84}}, 'history':[{'ym':'2026-10','count':4439},{'ym':'2026-11','count':2981}],'thisMonth':{'ym':'2026-12','label':'ديسمبر','predicted':isCairo?25:2967,'histAvg':isCairo?37:2927,'soFar':isCairo?0:45,'probAbove':isCairo?40:90},'nextMonth':{'ym':'2027-01','label':'يناير','predicted':isCairo?20:2898,'histAvg':isCairo?48:2723,'probAbove':isCairo?43:89},'trend':'stable','deltaPct':-2,'confidence':{'level':'high','note':'x'}}),200,headers:{'content-type':'application/json; charset=utf-8'});}
    return http.Response(jsonEncode(payload(r.url.path)),200,headers:{'content-type':'application/json; charset=utf-8'});
   });
   await tester.pumpWidget(const MaterialApp(home:Directionality(textDirection:TextDirection.rtl,child:AgencyForecastPage())));
   await tester.pumpAndSettle();expect(tester.takeException(),isNull);
   expect(find.text('توقعات الحرائق'),findsOneWidget);
-  expect(find.text('4015'),findsOneWidget);
-  expect(find.text('4903'),findsOneWidget);
-  expect(find.textContaining('تصاعدي'),findsWidgets);
-  expect(find.text('مرتفعة'),findsOneWidget);
-  final scroll=find.byType(ListView);if(scroll.evaluate().isNotEmpty){await tester.drag(scroll.first,const Offset(0,-500));await tester.pumpAndSettle();expect(tester.takeException(),isNull);}
-  expect(find.text('التوقع تقدير إحصائي من البيانات التاريخية، وليس رصدًا لحظيًا.'),findsOneWidget);
+  expect(find.text('2967'),findsWidgets);
+  expect(find.text('2898'),findsWidgets);
+  expect(find.text('مرتفع'),findsWidgets);
+  expect(lastRegion,'كل مصر');
+  final scroll=find.byType(ListView);
+  await tester.drag(scroll.first,const Offset(0,-600));await tester.pumpAndSettle();
+  expect(tester.takeException(),isNull);
+  expect(find.textContaining('R²'),findsOneWidget);
+  expect(find.text('التوقع من نموذج تعلّم آلي مدرّب على أرشيف FIRMS التاريخي، وليس رصدًا لحظيًا.'),findsOneWidget);
+  // switching the region reloads the model forecast for that region
+  await tester.drag(scroll.first,const Offset(0,1200));await tester.pumpAndSettle();
+  await tester.tap(find.byType(DropdownButton<String>).first);await tester.pumpAndSettle();
+  await tester.tap(find.text('المنطقة: القاهرة').last);await tester.pumpAndSettle();
+  expect(lastRegion,'القاهرة');
+  expect(find.text('25'),findsWidgets);
+  expect(find.text('20'),findsWidgets);
   await tester.pumpWidget(const SizedBox.shrink());
  });
  }

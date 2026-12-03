@@ -51,12 +51,26 @@ async function call(method, p, body, token) {
     r = await call('POST', '/incidents', { area: 'فيصل، شارع الملك', notes: 'دخان من عمارة' }, citizen);
     assert.equal(r.status, 201); assert.equal(r.data.incident.lat, null); assert.equal(r.data.incident.lon, null);
     const noCoord = r.data.incident.id;
-    // forward forecast: monthly predictions from the real archive
+    // forward forecast: monthly predictions from the trained model artifact
     r = await call('GET', '/firms/forecast', null, agency); assert.equal(r.status, 200);
     assert.ok(Number.isFinite(r.data.thisMonth.predicted) && Number.isFinite(r.data.nextMonth.predicted));
     assert.ok(r.data.thisMonth.predicted >= r.data.thisMonth.soFar);
     assert.ok(['rising','falling','stable'].includes(r.data.trend));
     assert.ok(r.data.basis && r.data.basis.years >= 2 && r.data.basis.method);
+    assert.equal(r.data.region, 'كل مصر');
+    assert.ok(Array.isArray(r.data.pickerRegions) && r.data.pickerRegions.length >= 20, 'picker lists كل مصر plus the governorates');
+    // model metrics are the real held-out numbers from the artifact
+    assert.ok(r.data.model && r.data.model.metrics && r.data.model.metrics.mae > 0 && r.data.model.metrics.r2 > 0.5);
+    assert.ok(r.data.model.metrics.mae < r.data.model.baseline.mae, 'model beats the same-month historical average on held-out MAE');
+    assert.ok(r.data.model.testWindow === '2025-12..2026-11');
+    // per-region forecast: same shape, region echoed, numbers differ from the national series
+    const cairo = await call('GET', '/firms/forecast?region=' + encodeURIComponent('القاهرة'), null, agency);
+    assert.equal(cairo.status, 200); assert.equal(cairo.data.region, 'القاهرة');
+    assert.ok(Number.isFinite(cairo.data.nextMonth.predicted) && cairo.data.nextMonth.predicted !== r.data.nextMonth.predicted);
+    assert.ok(cairo.data.thisMonth.soFar <= r.data.thisMonth.soFar, 'regional soFar counts only that region');
+    assert.ok(Array.isArray(cairo.data.history) && cairo.data.history.length === 6, 'recent actual months for the chart');
+    assert.ok(cairo.data.nextMonth.probAbove >= 0 && cairo.data.nextMonth.probAbove <= 100);
+    assert.equal((await call('GET', '/firms/forecast?region=' + encodeURIComponent('نوب'), null, agency)).status, 404, 'unknown region is rejected');
 
     // neither coordinates nor area is rejected
     assert.equal((await call('POST', '/incidents', { notes: 'x' }, citizen)).status, 400);

@@ -887,48 +887,177 @@ route('GET','/api/firms/series',['citizen','officer','admin','agency','firefight
 // averages adjusted by the recent-3-month pace). No ML claims; basis is returned
 // so the UI can state exactly where the numbers come from.
 const AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefighter','ems'],(c)=>{
-  const months={};let lastDate='';
+// ---- forecast model: ridge on log1p(count) + logistic above-normal, trained by train_forecast.py ----
+let _fcCache={mtime:null,m:null};
+function loadForecastModel(){
+  const p=process.env.FORECAST_MODEL_PATH||path.join(FIRMS_DIR,'forecast_model.json');
+  try{
+    const mtime=fs.statSync(p).mtime.toISOString();
+    if(_fcCache.mtime===mtime)return _fcCache.m;
+    const m=JSON.parse(fs.readFileSync(p,'utf8'));
+    _fcCache={mtime,m};
+    return m;
+  }catch(e){return null;}
+}
+function fcPad(n){return String(n).padStart(2,'0');}
+function fcNormYm(y,m){while(m<1){m+=12;y--;}while(m>12){m-=12;y++;}return `${y}-${fcPad(m)}`;}
+// monthly deduped counts for one month, same filters as train_risk.py / train_forecast.py
+function fcMonthCounts(){
+  const out={};
   for(const inst of['modis','viirs_snpp','viirs_noaa20','viirs_noaa21']){
     const{rows}=firmsRead(`egypt_${inst}_archive.csv`);
-    if(!rows.length){send(c.res,503,{error:'التوقعات غير متاحة حاليًا'});return;}
-    for(const r of rows){const d=r.acq_date;if(!d)continue;const ym=d.slice(0,7);months[ym]=(months[ym]||0)+1;if(d>lastDate)lastDate=d;}
+    for(const r of rows){
+      const d=r.acq_date;if(!d)continue;
+      if(inst==='modis'){
+        if(!(parseFloat(r.confidence||0)>=30))continue;
+        if(r.type!=null&&r.type!==''&&r.type!=='0')continue;
+      }else{
+        const cf=String(r.confidence||'').trim().toLowerCase();
+        if(cf==='l'||cf==='low')continue;
+      }
+      const lat=parseFloat(r.latitude),lon=parseFloat(r.longitude);
+      if(!(lat>=22&&lat<32&&lon>=24.5&&lon<36.5))continue;
+      const ym=d.slice(0,7);
+      out[ym]=out[ym]||new Set();
+      out[ym].add(`${lat.toFixed(2)}|${lon.toFixed(2)}|${d}`);
+    }
   }
+  const counts={};
+  for(const ym in out)counts[ym]=out[ym].size;
+  return counts;
+}
+// deduped count of one month inside one region's bounding box (same filters as training)
+function fcRegionMonthCount(region,ym){
+  const boundsPath=process.env.RISK_MODEL_PATH||path.join(FIRMS_DIR,'..','risk_model.json');
+  let bounds=null;
+  try{bounds=JSON.parse(fs.readFileSync(boundsPath,'utf8')).regionBounds||null;}catch(e){bounds=null;}
+  const seen=new Set();
+  for(const inst of['modis','viirs_snpp','viirs_noaa20','viirs_noaa21']){
+    const{rows}=firmsRead(`egypt_${inst}_archive.csv`);
+    for(const r of rows){
+      const d=r.acq_date;if(!d||d.slice(0,7)!==ym)continue;
+      if(inst==='modis'){
+        if(!(parseFloat(r.confidence||0)>=30))continue;
+        if(r.type!=null&&r.type!==''&&r.type!=='0')continue;
+      }else{
+        const cf=String(r.confidence||'').trim().toLowerCase();
+        if(cf==='l'||cf==='low')continue;
+      }
+      const lat=parseFloat(r.latitude),lon=parseFloat(r.longitude);
+      if(!(lat>=22&&lat<32&&lon>=24.5&&lon<36.5))continue;
+      if(region!=='كل مصر'){
+        const b=bounds&&bounds[region];
+        if(b&&!(lat>=b[0]&&lat<b[1]&&lon>=b[2]&&lon<b[3]))continue;
+      }
+      seen.add(`${lat.toFixed(2)}|${lon.toFixed(2)}|${d}`);
+    }
+  }
+  return seen.size;
+}
+function fcFeats(model,region,y,m,predCache){
+  const H=model.history[region]||{};
+  const raw=(yy,mm)=>H[fcNormYm(yy,mm)];
+  const histMonths=Object.keys(H).sort();
+  const newest=histMonths.length?histMonths[histMonths.length-1]:'';
+  const val=(yy,mm)=>{
+    const v=raw(yy,mm);
+    if(v!=null)return v;
+    const ym=fcNormYm(yy,mm);
+    // only the current (partial) month is estimated by the model; anything older than the
+    // stored history contributes 0 instead of recursing into unbounded predictions
+    if(ym>newest)return fcPredict(model,region,yy,mm,predCache);
+    return 0;
+  };
+  const l1=val(y,m-1),l2=val(y,m-2),l3=val(y,m-3);
+  const ly=val(y-1,m);
+  const t3=(l1+l2+l3)/3;
+  let t12=0;for(let k=1;k<=12;k++)t12+=val(y,m-k);
+  t12/=12;
+  return [
+    Math.sin(2*Math.PI*m/12),Math.cos(2*Math.PI*m/12),
+    (y-2021)+(m-1)/12,
+    Math.log1p(l1),Math.log1p(l2),Math.log1p(l3),Math.log1p(ly),Math.log1p(t3),Math.log1p(t12),
+  ];
+}
+function fcStandardize(model,x){
+  return x.map((v,k)=>(v-model.mu[k])/model.sd[k]);
+}
+function fcPredict(model,region,y,m,predCache){
+  predCache=predCache||{};
+  const key=fcNormYm(y,m)+'|'+region;
+  if(predCache[key]!=null)return predCache[key];
+  const xn=fcStandardize(model,fcFeats(model,region,y,m,predCache));
+  let z=model.ridge.intercept;
+  for(let k=0;k<xn.length;k++)z+=model.ridge.coef[k]*xn[k];
+  const pred=Math.max(0,Math.exp(z)*(model.ridge.smear||1)-1);
+  predCache[key]=pred;
+  return pred;
+}
+function fcProbAbove(model,region,y,m){
+  const xn=fcStandardize(model,fcFeats(model,region,y,m,{}));
+  let z=model.logistic.intercept;
+  for(let k=0;k<xn.length;k++)z+=model.logistic.coef[k]*xn[k];
+  return 1/(1+Math.exp(-Math.max(-30,Math.min(30,z))));
+}
+route('GET','/api/firms/forecast',['citizen','officer','admin','agency','firefighter','ems'],(c)=>{
+  const model=loadForecastModel();
+  if(!model){send(c.res,503,{error:'التوقعات غير متاحة حاليًا'});return;}
+  const region=String(c.query.region||'كل مصر').trim();
+  if(!model.regions.includes(region)){send(c.res,404,{error:'المنطقة غير معروفة'});return;}
   const now=new Date();
-  const curM=now.getUTCMonth(),curY=now.getUTCFullYear();
-  const nextD=new Date(Date.UTC(curY,curM+1,1));
-  const pad=(n)=>String(n).padStart(2,'0');
-  const curYm=`${curY}-${pad(curM+1)}`,nextYm=`${nextD.getUTCFullYear()}-${pad(nextD.getUTCMonth()+1)}`;
-  // same calendar month across archive years
-  const sameMonth=(m)=>Object.keys(months).filter((ym)=>Number(ym.slice(5,7))===m+1).sort();
-  const vals=(m)=>sameMonth(m).map((ym)=>months[ym]);
-  const avg=(a)=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
-  // recent pace: trailing 3 full calendar months vs the same 3 months in prior years
-  const trailingYms=[];for(let k=1;k<=3;k++){const t=new Date(Date.UTC(curY,curM-k,1));trailingYms.push(`${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}`);}
-  const recent=trailingYms.reduce((a,ym)=>a+(months[ym]||0),0);
-  let histRecent=0,histRecentN=0;
-  for(const ym of trailingYms){const m=Number(ym.slice(5,7))-1;const v=vals(m);if(v.length){histRecent+=avg(v);histRecentN++;}}
-  let pace=histRecentN===3&&histRecent>0?recent/histRecent:1;
-  if(!Number.isFinite(pace))pace=1;pace=Math.min(2,Math.max(0.5,pace));
-  const curAvg=avg(vals(curM)),nextAvg=avg(vals(nextD.getUTCMonth()));
-  if(curAvg==null||nextAvg==null){send(c.res,503,{error:'التوقعات غير متاحة حاليًا'});return;}
-  const predictedThis=Math.max(months[curYm]||0,Math.round(curAvg*pace));
-  const predictedNext=Math.round(nextAvg*pace);
-  const deltaPct=predictedThis>0?Math.round((predictedNext-predictedThis)/predictedThis*100):null;
+  const curY=now.getUTCFullYear(),curM=now.getUTCMonth()+1;
+  const nextD=new Date(Date.UTC(curY,curM,1));
+  const nY=nextD.getUTCFullYear(),nM=nextD.getUTCMonth()+1;
+  const curYm=fcNormYm(curY,curM),nextYm=fcNormYm(nY,nM);
+  const cache={};
+  const predThis=Math.round(fcPredict(model,region,curY,curM,cache));
+  const predNext=Math.round(fcPredict(model,region,nY,nM,cache));
+  const probNext=fcProbAbove(model,region,nY,nM);
+  const probThis=fcProbAbove(model,region,curY,curM);
+  const histAvg=(m)=>model.regionMonthMean[`${region}|${fcPad(m)}`];
+  const deltaPct=predThis>0?Math.round((predNext-predThis)/predThis*100):null;
   const trend=deltaPct==null||Math.abs(deltaPct)<10?'stable':deltaPct>0?'rising':'falling';
-  // confidence from year-to-year spread of the next month's historical values
-  const nv=vals(nextD.getUTCMonth());
-  const mean=avg(nv)||0;const sd=nv.length>1?Math.sqrt(nv.reduce((a,x)=>a+(x-mean)*(x-mean),0)/(nv.length-1)):0;
-  const cv=mean>0?sd/mean:1;
-  const level=nv.length<2||cv>=0.7?'low':cv>=0.35?'medium':'high';
-  const years=new Set(Object.keys(months).map((ym)=>ym.slice(0,4))).size;
+  const level=probNext>=0.65?'high':probNext>=0.4?'medium':'low';
+  let soFar=null,dataThrough=null;
+  const monthCounts=fcMonthCounts();
+  const monthsFound=Object.keys(monthCounts);
+  if(monthsFound.length){
+    dataThrough=monthsFound.sort().pop()+'-01';
+    soFar=fcRegionMonthCount(region,curYm);
+  }
+  const H=model.history[region]||{};
+  const history=[];
+  for(let k=6;k>=1;k--){
+    const d=new Date(Date.UTC(curY,curM-1-k,1));
+    const ym=fcNormYm(d.getUTCFullYear(),d.getUTCMonth()+1);
+    history.push({ym,count:H[ym]??null});
+  }
+  const tm=model.metrics.regression, tc=model.metrics.classification_above_normal;
   send(c.res,200,{
     generatedAt:new Date().toISOString(),
-    basis:{years,dataThrough:lastDate,source:'أرشيف FIRMS المحلي (VIIRS/MODIS)',method:'متوسط نفس الشهر عبر السنوات معدّلًا بوتيرة آخر 3 شهور'},
-    thisMonth:{ym:curYm,label:AR_MONTHS[curM],predicted:predictedThis,histAvg:Math.round(curAvg),soFar:months[curYm]||0},
-    nextMonth:{ym:nextYm,label:AR_MONTHS[nextD.getUTCMonth()],predicted:predictedNext,histAvg:Math.round(nextAvg)},
+    region,
+    pickerRegions:model.pickerRegions,
+    basis:{
+      years:Math.round((new Date(model.dataWindow.end+'-01')-new Date(model.dataWindow.start+'-01'))/(365.25*86400000)),
+      dataThrough,
+      source:'أرشيف FIRMS المحلي (VIIRS/MODIS)',
+      method:'نموذج انحدار مدرّب على أعداد الرصد الشهرية لكل منطقة',
+    },
+    model:{
+      name:'Ridge regression (log-count) + logistic above-normal',
+      testWindow:model.split.test,
+      samples:model.samples,
+      metrics:{mae:tm.model.mae,rmse:tm.model.rmse,r2:tm.model.r2,
+               accuracy:tc.model.accuracy,precision:tc.model.precision,recall:tc.model.recall,f1:tc.model.f1,auc:tc.model.auc},
+      perRegion:model.metrics.per_region_test_mae||{},
+      baseline:{mae:tm.baseline_same_month_avg.mae,rmse:tm.baseline_same_month_avg.rmse,r2:tm.baseline_same_month_avg.r2,
+                accuracy:tc.baseline_last_year.accuracy,precision:tc.baseline_last_year.precision,recall:tc.baseline_last_year.recall,f1:tc.baseline_last_year.f1,auc:tc.baseline_last_year.auc},
+    },
+    history,
+    thisMonth:{ym:curYm,label:AR_MONTHS[curM-1],predicted:predThis,histAvg:Math.round(histAvg(curM)||0),soFar,probAbove:Math.round(probThis*100)},
+    nextMonth:{ym:nextYm,label:AR_MONTHS[nM-1],predicted:predNext,histAvg:Math.round(histAvg(nM)||0),probAbove:Math.round(probNext*100)},
     trend,deltaPct,
-    confidence:{level,note:`مبني على تباين بيانات ${AR_MONTHS[nextD.getUTCMonth()]} عبر ${nv.length} سنوات`},
+    confidence:{level,note:`احتمال نشاط فوق الطبيعي في ${AR_MONTHS[nM-1]}: ${Math.round(probNext*100)}% — من مصنف دقته ${Math.round(tc.model.accuracy*100)}% على بيانات الاختبار`},
   });
 });
 route('POST','/api/analysis',['citizen'],(c)=>{
