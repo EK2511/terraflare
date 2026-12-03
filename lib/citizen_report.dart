@@ -1413,7 +1413,6 @@ class _CitizenAnalysisResultState extends State<CitizenAnalysisResult> {
           agencyChips(['أسبوعي', 'يومي'], grain, (i) => setState(() => grain = i)),
           const SizedBox(height: 8),
           _anaCard(grain == 0 ? MiniBarChart([for (var i = 0; i < weekly.length; i++) (_weekLabel(i < weeklyFrom.length ? weeklyFrom[i] : '', i), weekly[i])]) : MiniLineChart([for (final x in daily) (x['count'] as num)])),
-          Text(grain == 0 ? 'عدد الحرائق لكل أسبوع. التاريخ تحت كل عمود هو أول يوم في الأسبوع (يوم/شهر).' : 'عدد الحرائق لكل يوم.', style: const TextStyle(color: Tf.muted, fontSize: 12)),
           primary('التغير عبر الزمن', () => openPage(c, CitizenAnalysisResult(region: widget.region, days: widget.days, view: 2))),
         ],
         if (widget.view == 2) ...[
@@ -1590,8 +1589,6 @@ class CitizenPatterns extends StatelessWidget {
             const Text('أكثر نشاط', style: TextStyle(fontSize: 10, color: Tf.muted)),
           ]),
         ]))),
-        const Text('كل مربع يجمع حرائق يوم من أيام الأسبوع خلال فترة من اليوم. كلما كان اللون أغمق كان العدد أكبر.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted)),
-        const SizedBox(height: 10),
         primary('أهم النتائج', () => openPage(c, CitizenKeyResults(region: region, days: days))),
       ];
     },
@@ -1704,14 +1701,6 @@ class CitizenRiskForecast extends StatelessWidget {
 /// 30-day probability. Regions without enough archive data are left off.
 class CitizenAiMap extends StatelessWidget {
   const CitizenAiMap({super.key});
-  void _how(BuildContext context) => showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))), builder: (s) => SafeArea(child: SingleChildScrollView(child: const Padding(
-    padding: EdgeInsets.fromLTRB(22, 18, 22, 28),
-    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('كيف بيشتغل التوقع؟', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, fontVariations: [FontVariation('wght', 900)])),
-      SizedBox(height: 10),
-      Text('ده نموذج إحصائي (انحدار لوجستي) مش ذكاء اصطناعي توليدي. مدرَّب على أرشيف أقمار MODIS وVIIRS لمصر (FIRMS)، ويحسب لكل منطقة احتمال رصد حرارة غير عادية خلال 30 يوم من الأنماط السابقة. الأحياء أصغر من خلية النموذج (حوالي 28 كم) فبتاخد احتمال الخلايا اللي بتغطيها، والمصانع بترفع الأرقام في بعض المناطق. هو تقدير مش تأكيد، ومش بديل عن بلاغات الجهات الرسمية.', style: TextStyle(color: Tf.muted, height: 1.7)),
-    ]),
-  ))));
   @override
   Widget build(BuildContext context) => AgencyScreen(
     title: '',
@@ -1724,7 +1713,6 @@ class CitizenAiMap extends StatelessWidget {
     bottom: (c, d, r) => [
       primary('توقع جديد', () => openPage(c, const CitizenAnalysisWizard())),
       AgencyGhost('توقعاتي السابقة', () => openPage(c, const CitizenPrevious())),
-      AgencyGhost('كيف بيشتغل التوقع؟', () => _how(c)),
     ],
     content: (c, d, r) {
       final regs = ((d['risk'] as Map)['regions'] as Map).cast<String, dynamic>();
@@ -1757,7 +1745,6 @@ class CitizenAiMap extends StatelessWidget {
         const SizedBox(height: 16),
         const Text('توقع الحرائق بالذكاء الاصطناعي', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, fontVariations: [FontVariation('wght', 900)], color: Tf.ink)),
         const SizedBox(height: 8),
-        const Text('حلّل أنماط الحرائق السابقة من MODIS وVIIRS وتوقّع الأماكن الأكثر عرضة للخطر في أي منطقة.', style: TextStyle(color: Tf.muted, height: 1.7, fontSize: 14)),
       ];
     },
   );

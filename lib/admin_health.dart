@@ -134,7 +134,7 @@ class LatencyChart extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     if (buckets.isEmpty) {
-      return block([const Text('لا توجد قياسات بعد. يُسجّل السيرفر زمن استجابة كل طلب، ويظهر الرسم بعد أول الطلبات.', style: TextStyle(color: Tf.muted, fontSize: 12))]);
+      return block([const Text('لا توجد قياسات بعد.', style: TextStyle(color: Tf.muted, fontSize: 12))]);
     }
     final vals = buckets.map((b) => (b['ms'] as num).toDouble()).toList();
     final last = vals.isEmpty ? 0.0 : vals.last;
@@ -147,7 +147,6 @@ class LatencyChart extends StatelessWidget {
       ),
       const SizedBox(height: 6),
       Text('آخر ساعة · زمن الاستجابة (ms) — ${last.toStringAsFixed(0)}ms متوسط آخر دقيقة', style: const TextStyle(color: Tf.muted, fontSize: 11)),
-      const Text('قياسات حقيقية من هذا التشغيل فقط', style: TextStyle(color: Tf.muted, fontSize: 10)),
     ]);
   }
 }
@@ -210,7 +209,6 @@ class PipelinePage extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 12),
-          const Text('حالة كل مرحلة من فحص الخادم الحقيقي: أرشيف FIRMS المحلي، ملف النموذج المدرّب، ومخرجات التوقع.', style: TextStyle(color: Tf.muted, fontSize: 12)),
           const SizedBox(height: 12),
           QuietButton('السجلات', () => openPage(c, const AuditPage())),
         ])],

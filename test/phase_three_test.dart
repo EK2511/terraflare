@@ -68,10 +68,10 @@ void main(){
   });
   await tester.pumpWidget(const MaterialApp(home:Directionality(textDirection:TextDirection.rtl,child:AgencyRequirements(incident:{'id':'i','seq':1042,'area':'المعادي، شارع 9'}))));
   await tester.pumpAndSettle();expect(tester.takeException(),isNull);
-  expect(find.text('تقدير مبدئي بقواعد ثابتة، بناءً على نوع الحادث وشدته ومستوى خطر الموقع.'),findsOneWidget);
+  expect(find.text('تقدير مبدئي.'),findsOneWidget);
   expect(find.text('مركبات إطفاء إضافية (2)'),findsOneWidget);
   expect(find.textContaining('خزانات مياه'),findsWidgets);
-  expect(find.text('الاحتياجات دي طلبات الفرق المسجّلة على الحادث، مش توقعات ذكاء اصطناعي.'),findsOneWidget);
+  expect(find.textContaining('مش توقعات ذكاء'),findsNothing, reason: 'explanatory prose removed from the needs card');
   await tester.pumpWidget(const SizedBox.shrink());
  });
  }
@@ -106,8 +106,9 @@ void main(){
   final scroll=find.byType(ListView);
   await tester.drag(scroll.first,const Offset(0,-600));await tester.pumpAndSettle();
   expect(tester.takeException(),isNull);
-  expect(find.textContaining('R²'),findsOneWidget);
-  expect(find.text('التوقع من نموذج تعلّم آلي مدرّب على أرشيف FIRMS التاريخي، وليس رصدًا لحظيًا.'),findsOneWidget);
+  expect(find.textContaining('R²'),findsNothing, reason: 'no ML evaluation commentary on the forecast screen');
+  expect(find.textContaining('بيانات اختبار'),findsNothing, reason: 'no training-data notes');
+  expect(find.textContaining('التوقع من نموذج تعلّم آلي'),findsNothing, reason: 'no model prose caption on the forecast page');
   // switching the region reloads the model forecast for that region
   await tester.drag(scroll.first,const Offset(0,1200));await tester.pumpAndSettle();
   await tester.tap(find.byType(DropdownButton<String>).first);await tester.pumpAndSettle();

@@ -150,7 +150,8 @@ void analysisResultViews() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenPatterns(region: 'المعادي', days: 30))));
       await tester.pumpAndSettle();
-      expect(find.text('كل مربع يجمع حرائق يوم من أيام الأسبوع خلال فترة من اليوم. كلما كان اللون أغمق كان العدد أكبر.'), findsOneWidget);
+      expect(find.text('أكثر نشاط'), findsOneWidget);
+      expect(find.textContaining('كل مربع يجمع'), findsNothing, reason: 'no explanatory prose on the heatmap');
       expect(find.text('الفجر'), findsOneWidget);
       expect(find.text('الليل'), findsOneWidget);
       expect(find.text('اثنين'), findsOneWidget);
@@ -195,9 +196,8 @@ void analysisResultViews() {
       await show(const CitizenAiMap());
       expect(find.text('رجوع ›'), findsOneWidget);
       expect(find.text('توقعاتي السابقة'), findsOneWidget);
-      await tester.tap(find.text('كيف بيشتغل التوقع؟'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('نموذج إحصائي'), findsOneWidget);
+      expect(find.textContaining('كيف بيشتغل التوقع'), findsNothing, reason: 'no explanatory sheet on the map screen');
       await show(const CitizenAnalysisResult(region: 'المعادي', days: 7));
       expect(find.text('مفيش حرائق مرصودة'), findsOneWidget);
       expect(find.text('نتائج التحليل'), findsOneWidget);

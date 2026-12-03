@@ -456,7 +456,7 @@ List<Widget> _dupCandidates(BuildContext c, Map<String, dynamic> i, List<Map<Str
   if (cands.isEmpty) return const [];
   return [
     const SizedBox(height: 8),
-    agencyNote('بلاغات مشابهة محتملة — تشابه محسوب من المسافة والوقت وتشابه النص.'),
+    agencyNote('بلاغات مشابهة محتملة.'),
     Container(
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
       child: Column(children: [

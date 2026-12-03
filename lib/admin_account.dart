@@ -109,7 +109,6 @@ class AdminLanguagePage extends StatelessWidget {
           const SizedBox(height: 16),
           const Text('العربية', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const Text('هذه النسخة مخصصة للواجهة العربية واتجاه القراءة من اليمين لليسار.', textAlign: TextAlign.center, style: TextStyle(color: Tf.muted, fontSize: 13, height: 1.6)),
           const Spacer(flex: 5),
           GradientButton('رجوع', () => Navigator.of(context).pop()),
         ]),

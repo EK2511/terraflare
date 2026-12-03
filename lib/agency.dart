@@ -897,7 +897,7 @@ class _AgencyRequirementsState extends State<AgencyRequirements> {
         Text('حادث #${widget.incident['seq']} · ${shown(widget.incident['area'])}', style: const TextStyle(fontSize: 12, color: Tf.muted)),
         const SizedBox(height: 10),
         if (est != null && estItems.isNotEmpty) ...[
-          agencyNote('تقدير مبدئي بقواعد ثابتة، بناءً على نوع الحادث وشدته ومستوى خطر الموقع.'),
+          agencyNote('تقدير مبدئي.'),
           const SizedBox(height: 4),
           Container(
             margin: const EdgeInsets.only(bottom: 8),
@@ -917,7 +917,7 @@ class _AgencyRequirementsState extends State<AgencyRequirements> {
           agencyNote('تقدير المتطلبات غير متاح حاليًا.'),
           const SizedBox(height: 4),
         ],
-        agencyNote('الاحتياجات دي طلبات الفرق المسجّلة على الحادث، مش توقعات ذكاء اصطناعي.'),
+
         const SizedBox(height: 4),
         if (list.isEmpty) emptyState('لا توجد طلبات موارد مسجّلة على الحادث.'),
         for (final r in list)
@@ -1498,11 +1498,7 @@ class _AgencyForecastPageState extends State<AgencyForecastPage> {
       }
       final tm = (f['thisMonth'] as Map).cast<String, dynamic>();
       final nm = (f['nextMonth'] as Map).cast<String, dynamic>();
-      final basis = (f['basis'] as Map?)?.cast<String, dynamic>() ?? {};
       final conf = (f['confidence'] as Map?)?.cast<String, dynamic>() ?? {};
-      final mdl = (f['model'] as Map?)?.cast<String, dynamic>() ?? {};
-      final mtr = (mdl['metrics'] as Map?)?.cast<String, dynamic>() ?? {};
-      final base = (mdl['baseline'] as Map?)?.cast<String, dynamic>() ?? {};
       final picker = ((f['pickerRegions'] as List?) ?? const []).cast<String>();
       if (picker.isNotEmpty && !picker.contains(region)) region = picker.first;
       final hist = ((f['history'] as List?) ?? const []).cast<Map>();
@@ -1524,12 +1520,6 @@ class _AgencyForecastPageState extends State<AgencyForecastPage> {
         (shortLabel('${tm['ym']}'), tm['predicted'] as num, true),
         (shortLabel('${nm['ym']}'), nm['predicted'] as num, true),
       ];
-      final mae = mtr['mae'];
-      final r2 = mtr['r2'];
-      final bMae = base['mae'];
-      final pr = ((mdl['perRegion'] as Map?)?[region] as Map?)?.cast<String, dynamic>();
-      final prMae = pr?['model_mae'];
-      final prBase = pr?['baseline_mae'];
       return [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
@@ -1567,8 +1557,6 @@ class _AgencyForecastPageState extends State<AgencyForecastPage> {
         ]),
         const SizedBox(height: 14),
         if (bars.length > 2) ...[
-          const Align(alignment: Alignment.centerRight, child: Text('آخر 6 شهور فعلية + توقع الشهرين الجاري والقادم', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, fontVariations: _w800))),
-          const SizedBox(height: 8),
           ForecastBars(bars),
           const SizedBox(height: 6),
           Row(textDirection: TextDirection.rtl, children: [
@@ -1581,27 +1569,6 @@ class _AgencyForecastPageState extends State<AgencyForecastPage> {
             const Text('توقع النموذج', style: TextStyle(fontSize: 11, color: Tf.muted)),
           ]),
         ],
-        const SizedBox(height: 10),
-        agencyNote('الأساس: ${basis['method'] ?? 'غير متاح'} · بيانات ${basis['years'] ?? '—'} سنوات حتى ${basis['dataThrough'] ?? 'غير متاح'} (${basis['source'] ?? ''}).'),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('دقة النموذج على بيانات اختبار لم يرها أثناء التدريب', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.ink, fontVariations: _w800)),
-            const SizedBox(height: 6),
-            Text('${mdl['testWindow'] ?? '—'} · ${(mdl['samples'] as Map?)?['test'] ?? '—'} عينة اختبار', style: const TextStyle(fontSize: 11, color: Tf.muted)),
-            const SizedBox(height: 6),
-            Text(
-              prMae != null
-                  ? 'متوسط الخطأ في $region: $prMae رصد للشهر، مقابل ${prBase ?? 'غير متاح'} للخط الأساسي (متوسط نفس الشهر تاريخيًا). معامل التحديد R² للنموذج كله ${r2 ?? 'غير متاح'} (متوسط الخطأ ${mae ?? 'غير متاح'} على كل المناطق).'
-                  : 'متوسط الخطأ ${mae ?? 'غير متاح'} رصد للمنطقة/الشهر، معامل التحديد R² ${r2 ?? 'غير متاح'}. الخط الأساسي (متوسط نفس الشهر تاريخيًا) متوسط خطأه ${bMae ?? 'غير متاح'}.',
-              style: const TextStyle(fontSize: 11.5, color: Tf.ink, height: 1.7),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 8),
-        const Text('التوقع من نموذج تعلّم آلي مدرّب على أرشيف FIRMS التاريخي، وليس رصدًا لحظيًا.', style: TextStyle(fontSize: 11, color: Tf.muted, height: 1.6)),
         if (d['risk'] != null) ...[
           const SizedBox(height: 12),
           const Align(alignment: Alignment.centerRight, child: Text('الأعلى نشاطًا المتوقع (30 يومًا)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, fontVariations: _w800))),

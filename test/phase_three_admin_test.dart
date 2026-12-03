@@ -47,7 +47,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('إعادة تشغيل'), findsNothing);
     expect(find.text('غير موصول'), findsWidgets);
-    expect(find.textContaining('حالة كل مرحلة'), findsOneWidget);
+    expect(find.textContaining('حالة كل مرحلة'), findsNothing, reason: 'no screen-explaining caption');
     expect(posts, isEmpty);
   });
 
