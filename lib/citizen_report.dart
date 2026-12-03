@@ -20,7 +20,10 @@ const _types = [('حريق مبنى', 'مبنى'), ('حريق نباتات', 'ز
 const _sizes = ['صغير', 'متوسط', 'كبير'];
 
 class CitizenReportWizard extends StatefulWidget {
-  const CitizenReportWizard({super.key});
+  /// Optional pre-picked coordinates (e.g. a point tapped on the map). They win
+  /// over any restored draft: the tap is the user's latest explicit choice.
+  final double? prefillLat, prefillLon;
+  const CitizenReportWizard({super.key, this.prefillLat, this.prefillLon});
   @override
   State<CitizenReportWizard> createState() => _CitizenReportWizardState();
 }
@@ -37,7 +40,11 @@ class _CitizenReportWizardState extends State<CitizenReportWizard> {
   @override
   void initState() {
     super.initState();
-    _restore();
+    _restore().then((_) {
+      if (widget.prefillLat != null) lat.text = widget.prefillLat!.toStringAsFixed(5);
+      if (widget.prefillLon != null) lon.text = widget.prefillLon!.toStringAsFixed(5);
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> _restore() async {
@@ -463,6 +470,8 @@ class _CitizenFullMapState extends State<CitizenFullMap> {
   late double lat = widget.lat ?? 30.0444, lon = widget.lon ?? 31.2357;
   double zoomF = 14;
   double _startZoom = 14;
+  /// Point the user tapped to report from (screen-accurate Web-Mercator).
+  double? selLat, selLon;
   int get zoom => zoomF.round().clamp(5, 18);
   void _pan(Offset d) {
     final mpp = 156543.03392 * math.cos(lat * math.pi / 180) / math.pow(2, zoom);
@@ -472,8 +481,21 @@ class _CitizenFullMapState extends State<CitizenFullMap> {
     });
   }
   void _zoom(int d) => setState(() => zoomF = (zoom + d).clamp(5, 18).toDouble());
+  // Same projection RealMapTiles renders with, so the pin lands under the finger.
+  double get _world => 256.0 * math.pow(2, zoom).toDouble();
+  double _mercY(double la) => (1 - math.log(math.tan(la * math.pi / 180) + 1 / math.cos(la * math.pi / 180)) / math.pi) / 2;
+  Offset _toScreen(double la, double lo, Size s) => Offset(s.width / 2 + ((lo + 180) / 360 - (lon + 180) / 360) * _world, s.height / 2 + (_mercY(la) - _mercY(lat)) * _world);
+  (double, double) _fromScreen(Offset p, Size s) {
+    final lo = ((p.dx - s.width / 2) / _world + (lon + 180) / 360) * 360 - 180;
+    final t = math.pi * (1 - 2 * (_mercY(lat) + (p.dy - s.height / 2) / _world));
+    final la = math.atan((math.exp(t) - math.exp(-t)) / 2) * 180 / math.pi;
+    return (la.clamp(-85.0, 85.0), lo.clamp(-180.0, 180.0));
+  }
   @override
-  Widget build(BuildContext context) => Directionality(
+  Widget build(BuildContext context) {
+    final scr = MediaQuery.of(context).size;
+    final selAt = selLat == null ? null : _toScreen(selLat!, selLon!, scr);
+    return Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
       backgroundColor: const Color(0xFF211E1A),
@@ -482,20 +504,52 @@ class _CitizenFullMapState extends State<CitizenFullMap> {
           // Mouse wheel / trackpad zoom on web and desktop.
           onPointerSignal: (e) { if (e is PointerScrollEvent) _zoom(e.scrollDelta.dy < 0 ? 1 : -1); },
           child: GestureDetector(
-            // Drag to pan, pinch to zoom, double-tap to zoom in.
+            // Drag to pan, pinch to zoom, double-tap to zoom in, tap to pick a report point.
             onScaleStart: (_) => _startZoom = zoomF,
             onScaleUpdate: (d) {
               if (d.pointerCount > 1) setState(() => zoomF = (_startZoom + math.log(d.scale) / math.ln2).clamp(5.0, 18.0));
               _pan(d.focalPointDelta);
             },
             onDoubleTap: () => _zoom(1),
+            onTapUp: (d) {
+              final (la, lo) = _fromScreen(d.localPosition, scr);
+              setState(() { selLat = la; selLon = lo; });
+            },
             child: RealMapTiles(lat: widget.lat, lon: widget.lon, zoom: zoom, footprint: widget.footprint, free: true, viewLat: lat, viewLon: lon, blobs: widget.pins),
           ),
         )),
+        if (selAt != null)
+          Positioned(left: selAt.dx - 17, top: selAt.dy - 34, child: const IgnorePointer(child: Icon(Icons.location_on, size: 34, color: Tf.orangeB, shadows: [Shadow(color: Colors.black54, blurRadius: 6)]))),
         Positioned(top: 14, right: 14, child: SafeArea(child: Material(
           color: Colors.white, shape: const CircleBorder(),
           child: InkWell(customBorder: const CircleBorder(), onTap: () => Navigator.of(context).pop(), child: const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.arrow_forward, size: 22, color: Tf.ink))),
         ))),
+        if (selLat == null)
+          Positioned(top: 14, left: 14, child: SafeArea(child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(color: const Color(0xE6FFFFFF), borderRadius: BorderRadius.circular(16)),
+            child: const Text('اضغط على أي نقطة للبلاغ منها', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Tf.ink)),
+          ))),
+        if (selLat != null)
+          Positioned(bottom: 18, right: 14, left: 64, child: SafeArea(child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 14)]),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('بلّغ عن حريق من النقطة دي', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Tf.ink)),
+              const SizedBox(height: 4),
+              Text('${selLat!.toStringAsFixed(5)}, ${selLon!.toStringAsFixed(5)}', textDirection: TextDirection.ltr, textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: Tf.muted)),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: SizedBox(height: 44, child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: Tf.orangeB, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), elevation: 0),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CitizenReportWizard(prefillLat: selLat, prefillLon: selLon))),
+                  child: const Text('بدء البلاغ', style: TextStyle(fontWeight: FontWeight.w800)),
+                ))),
+                const SizedBox(width: 8),
+                SizedBox(height: 44, child: TextButton(onPressed: () => setState(() { selLat = null; selLon = null; }), child: const Text('إلغاء', style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800)))),
+              ]),
+            ]),
+          ))),
         Positioned(bottom: 18, left: 14, child: SafeArea(child: Column(children: [
           Material(color: Colors.white, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: () => _zoom(1), child: const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.add, size: 22, color: Tf.ink)))),
           const SizedBox(height: 8),
@@ -504,6 +558,7 @@ class _CitizenFullMapState extends State<CitizenFullMap> {
       ]),
     ),
   );
+  }
 }
 
 /// Citizen "بلاغاتي" (frames r4c10, r5c2): real own reports with status chips.
