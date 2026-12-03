@@ -18,8 +18,10 @@ async function call(method, p, body, token) {
 }
 (async () => {
   // Geocoder stub: Nominatim-shaped responses; lat 31.0 simulates a geocoder failure.
+  const geoHits = [];
   const geo = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
+    geoHits.push({ lat: u.searchParams.get('lat'), lon: u.searchParams.get('lon'), t: Date.now() });
     if (Number(u.searchParams.get('lat')) === 31.0) { res.writeHead(500); res.end('{}'); return; }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ address: { city: 'برج العرب', state: 'الإسكندرية' } }));
@@ -299,6 +301,21 @@ async function call(method, p, body, token) {
     r = await call('GET', '/places/nearest?lat=29.9602&lon=31.2569', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place.name, 'المعادي، القاهرة');
     r = await call('GET', '/places/nearest?lat=31.2&lon=29.9', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place.name, 'برج العرب، الإسكندرية', 'far from coverage: reverse-geocoded real name'); assert.equal(r.data.place.geocoded, true);
     r = await call('GET', '/places/nearest?lat=31.0&lon=29.0', null, citizen); assert.equal(r.status, 200); assert.equal(r.data.place, null, 'geocoder failure -> no invented name');
+    // privacy: the outgoing geocode request carries ~100m-rounded coordinates only
+    geoHits.length = 0;
+    r = await call('GET', '/places/nearest?lat=26.234567&lon=29.876543', null, citizen); assert.equal(r.status, 200); assert.ok(r.data.place && r.data.place.geocoded);
+    assert.equal(geoHits.length, 1, 'one geocode call');
+    assert.equal(geoHits[0].lat, '26.235', 'outgoing lat rounded to 3 decimals'); assert.equal(geoHits[0].lon, '29.877', 'outgoing lon rounded to 3 decimals');
+    // usage policy: the shared limiter serializes geocode calls at >= ~1s intervals
+    geoHits.length = 0;
+    const [p1, p2, p3] = await Promise.all([
+      call('GET', '/places/nearest?lat=26.111111&lon=28.111111', null, citizen),
+      call('GET', '/places/nearest?lat=26.122222&lon=28.122222', null, citizen),
+      call('GET', '/places/nearest?lat=26.133333&lon=28.133333', null, citizen),
+    ]);
+    assert.ok(p1.data.place && p2.data.place && p3.data.place, 'all three geocoded');
+    assert.equal(geoHits.length, 3, 'three geocode calls reached the stub');
+    for (let i = 1; i < geoHits.length; i++) assert.ok(geoHits[i].t - geoHits[i - 1].t >= 950, 'geocode calls >= ~1s apart: ' + (geoHits[i].t - geoHits[i - 1].t));
     assert.equal((await call('GET', '/places/nearest?lat=abc&lon=1', null, citizen)).status, 400);
     // input hardening: async handler errors must not crash the server, text fields are typed and capped
     assert.equal((await call('POST', '/auth/otp', {}, null)).status, 400);

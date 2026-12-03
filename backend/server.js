@@ -611,21 +611,40 @@ route('GET','/api/places',[],(c)=>{const q=String((c.query&&c.query.q)||'').trim
 // Nominatim by default; TF_REVERSE_GEOCODE_URL points tests at a stub.
 const GEOCODE_URL = process.env.TF_REVERSE_GEOCODE_URL || 'https://nominatim.openstreetmap.org/reverse';
 const geoCache = new Map(); // rounded coords -> name|null; keeps request volume low
+// Nominatim usage policy: all geocode calls share one serial gate at max
+// 1 request/second. A call that would queue longer than 4s gets a graceful
+// null instead (the header then falls back to الموقع غير متاح).
+let geoChain = Promise.resolve(), geoNextFree = 0;
+function geoSlot() {
+  const nowMs = Date.now();
+  const start = Math.max(nowMs, geoNextFree);
+  if (start - nowMs > 4000) return null;
+  geoNextFree = start + 1000;
+  geoChain = geoChain.then(() => new Promise((r) => setTimeout(r, Math.max(0, start - Date.now()))));
+  return geoChain;
+}
 async function reverseGeocodeName(lat, lon) {
-  const key = lat.toFixed(2) + ',' + lon.toFixed(2);
+  // Precision minimization: only ~100m-rounded coordinates leave our server;
+  // the full-precision pair never reaches the third party.
+  const rLat = Number(lat.toFixed(3)), rLon = Number(lon.toFixed(3));
+  const key = rLat + ',' + rLon;
   if (geoCache.has(key)) return geoCache.get(key);
   let name = null;
-  try {
-    const u = GEOCODE_URL + '?format=jsonv2&accept-language=ar&lat=' + lat + '&lon=' + lon;
-    const r = await fetch(u, { headers: { 'User-Agent': 'TerraFlare/1.0 (wildfire response app)', 'Accept': 'application/json' }, signal: AbortSignal.timeout(6000) });
-    if (r.ok) {
-      const j = await r.json();
-      const a = (j && j.address) || {};
-      const local = a.suburb || a.neighbourhood || a.city_district || a.quarter || a.town || a.village || a.city || a.county || null;
-      const region = a.state || a.province || null;
-      name = local && region && local !== region ? local + '، ' + region : (local || region || null);
-    }
-  } catch (e) { /* geocoder unreachable: name stays null */ }
+  const slot = geoSlot();
+  if (slot) {
+    try {
+      await slot;
+      const u = GEOCODE_URL + '?format=jsonv2&accept-language=ar&lat=' + rLat + '&lon=' + rLon;
+      const r = await fetch(u, { headers: { 'User-Agent': 'TerraFlare/1.0 (wildfire response app)', 'Accept': 'application/json' }, signal: AbortSignal.timeout(6000) });
+      if (r.ok) {
+        const j = await r.json();
+        const a = (j && j.address) || {};
+        const local = a.suburb || a.neighbourhood || a.city_district || a.quarter || a.town || a.village || a.city || a.county || null;
+        const region = a.state || a.province || null;
+        name = local && region && local !== region ? local + '، ' + region : (local || region || null);
+      }
+    } catch (e) { /* geocoder unreachable: name stays null */ }
+  }
   geoCache.set(key, name);
   return name;
 }
