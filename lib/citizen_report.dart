@@ -68,8 +68,11 @@ class _CitizenReportWizardState extends State<CitizenReportWizard> {
   }
 
   bool get _locOk {
-    final a = double.tryParse(lat.text), o = double.tryParse(lon.text);
-    return a != null && o != null && a >= -90 && a <= 90 && o >= -180 && o <= 180 && area.text.trim().isNotEmpty;
+    final a = lat.text.trim(), o = lon.text.trim();
+    if (area.text.trim().isEmpty) return false;
+    if (a.isEmpty && o.isEmpty) return true;
+    final la = double.tryParse(a), lo = double.tryParse(o);
+    return la != null && lo != null && la >= -90 && la <= 90 && lo >= -180 && lo <= 180;
   }
 
   Future<void> _gps() async {
@@ -115,10 +118,14 @@ class _CitizenReportWizardState extends State<CitizenReportWizard> {
     final sending = ValueNotifier<bool>(true);
     nav.push(MaterialPageRoute<void>(builder: (_) => const _Sending()));
     try {
-      final res = await Api.call('POST', '/incidents', {
-        'area': area.text.trim(), 'lat': double.parse(lat.text), 'lon': double.parse(lon.text),
+      final la = double.tryParse(lat.text), lo = double.tryParse(lon.text);
+      final payload = <String, dynamic>{
+        'area': area.text.trim(),
         'type': _types[type].$1, 'notes': body, 'attachments': media,
-      });
+        if (la != null && lo != null) 'lat': la,
+        if (la != null && lo != null) 'lon': lo,
+      };
+      final res = await Api.call('POST', '/incidents', payload);
       sending.dispose();
       await (await SharedPreferences.getInstance()).remove(_draftKey);
       final inc = (res['incident'] as Map?) ?? {};
@@ -159,14 +166,16 @@ class _CitizenReportWizardState extends State<CitizenReportWizard> {
       if (step == 0) ...[
         _label('بحث'),
         TextField(controller: area, onChanged: (_) => setState(() {}), decoration: _deco('المنطقة والعنوان')),
+        if (lat.text.trim().isNotEmpty || lon.text.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Row(textDirection: TextDirection.rtl, children: [
+            Expanded(child: TextField(controller: lat, enabled: false, textDirection: TextDirection.ltr, decoration: _deco('خط العرض'))),
+            const SizedBox(width: 10),
+            Expanded(child: TextField(controller: lon, enabled: false, textDirection: TextDirection.ltr, decoration: _deco('خط الطول'))),
+          ]),
+        ],
         const SizedBox(height: 10),
-        Row(textDirection: TextDirection.rtl, children: [
-          Expanded(child: TextField(controller: lat, onChanged: (_) => setState(() {}), textDirection: TextDirection.ltr, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: _deco('خط العرض'))),
-          const SizedBox(width: 10),
-          Expanded(child: TextField(controller: lon, onChanged: (_) => setState(() {}), textDirection: TextDirection.ltr, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: _deco('خط الطول'))),
-        ]),
-        const SizedBox(height: 10),
-        const Text('البحث عن عنوان من الخريطة غير متاح، اكتب المنطقة وحدد الإحداثيات أو استخدم موقعك.', style: TextStyle(fontSize: 12, color: Tf.muted)),
+        const Text('اكتب المنطقة والعنوان وكفاية. الإحداثيات بتتسجل لوحدها من "استخدم موقعي" أو من الضغط على الخريطة.', style: TextStyle(fontSize: 12, color: Tf.muted)),
         if (locating) const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator())),
       ],
       if (step == 1) ...[
@@ -204,8 +213,10 @@ class _CitizenReportWizardState extends State<CitizenReportWizard> {
         const Text('صور واضحة بتساعد الفريق يقدّر الحجم. حتى 3 صور، كل صورة 2 ميجابايت، والفيديو غير متاح.', style: TextStyle(fontSize: 12.5, color: Tf.muted)),
       ],
       if (step == 3) ...[
-        ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(height: 130, child: RealMapTiles(lat: double.tryParse(lat.text), lon: double.tryParse(lon.text), zoom: 15))),
-        const SizedBox(height: 10),
+        if (double.tryParse(lat.text) != null && double.tryParse(lon.text) != null) ...[
+          ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(height: 130, child: RealMapTiles(lat: double.tryParse(lat.text), lon: double.tryParse(lon.text), zoom: 15))),
+          const SizedBox(height: 10),
+        ],
         Container(
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
           child: Column(children: [

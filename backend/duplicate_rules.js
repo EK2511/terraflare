@@ -31,6 +31,7 @@ function distMeters(lat1, lon1, lat2, lon2) {
 // textScore: token Jaccard of normalized area+type+notes.
 // score = 100 * (0.5*dist + 0.2*time + 0.3*text). Candidate when score >= 50.
 function scorePair(a, b) {
+  if (![a.lat, a.lon, b.lat, b.lon].every((v) => Number.isFinite(v))) return null;
   const d = distMeters(a.lat, a.lon, b.lat, b.lon);
   if (d > 3000) return null;
   const ageMin = Math.abs(Date.parse(a.createdAt) - Date.parse(b.createdAt)) / 60000;

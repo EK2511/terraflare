@@ -423,8 +423,11 @@ route('POST', '/api/auth/reset', null, (c) => {
 // ---- incidents ----
 function isImage(data){const b=Buffer.from(data,'base64');return (b[0]===0x89&&b.subarray(1,4).toString()==='PNG')||(b[0]===0xff&&b[1]===0xd8)||(b.subarray(0,4).toString()==='RIFF'&&b.subarray(8,12).toString()==='WEBP');}
 route('POST', '/api/incidents', ['citizen', 'firefighter', 'ems', 'officer', 'agency', 'admin'], (c) => {
-  const { lat, lon, area, type, notes, photos } = c.body;
-  need(Number.isFinite(lat) && Number.isFinite(lon) && lat>=-90&&lat<=90&&lon>=-180&&lon<=180, 400, 'إحداثيات الموقع غير صالحة');
+  const { area, type, notes, photos } = c.body;
+  let { lat, lon } = c.body;
+  const coordsOk = Number.isFinite(lat) && Number.isFinite(lon) && lat>=-90&&lat<=90&&lon>=-180&&lon<=180;
+  need(coordsOk || String(area || '').trim().length > 0, 400, 'اكتب المنطقة والعنوان أو حدد الموقع من الخريطة');
+  if (!coordsOk) { lat = null; lon = null; }
   need([area, type, notes].every((v) => v === undefined || v === null || typeof v === 'string'), 400, 'بيانات البلاغ غير صالحة');
   need(String(area || '').length <= 200 && String(type || '').length <= 60 && String(notes || '').length <= 20000, 400, 'النص أطول من المسموح');
   const attachments = c.body.attachments || [];
@@ -448,7 +451,7 @@ route('GET', '/api/incidents/:id', [], (c) => {
   const i = db.incidents.find((x) => x.id === c.params.id || String(x.seq) === c.params.id);
   need(i, 404, 'البلاغ مش موجود');
   need(c.user.role !== 'citizen' || i.reporterId === c.user.id || ['verified','dispatched','controlled'].includes(i.status), 403, 'لا تملك صلاحية عرض البلاغ');
-  const rp = db.users.find((u) => u.id === i.reporterId); const dupOf = i.duplicateOf ? db.incidents.find((x) => x.id === i.duplicateOf) : null; const dupCands = ['officer','admin'].includes(c.user.role) ? dup.duplicateCandidates(i, db.incidents.filter((x) => !['closed','rejected','merged'].includes(x.status))) : []; send(c.res, 200, { incident: i, reporter: rp ? { name: rp.name } : null, duplicate: dupOf ? { id: dupOf.id, seq: dupOf.seq, lat: dupOf.lat, lon: dupOf.lon, createdAt: dupOf.createdAt, reporterId: dupOf.reporterId } : null, duplicates: dupCands, nearby: db.incidents.filter((x) => x.id !== i.id && !['closed','rejected','merged'].includes(x.status) && Math.hypot(x.lat - i.lat, x.lon - i.lon) < 0.01).length, dispatches: db.dispatches.filter((d) => d.incidentId === i.id) });
+  const rp = db.users.find((u) => u.id === i.reporterId); const dupOf = i.duplicateOf ? db.incidents.find((x) => x.id === i.duplicateOf) : null; const dupCands = ['officer','admin'].includes(c.user.role) ? dup.duplicateCandidates(i, db.incidents.filter((x) => !['closed','rejected','merged'].includes(x.status))) : []; send(c.res, 200, { incident: i, reporter: rp ? { name: rp.name } : null, duplicate: dupOf ? { id: dupOf.id, seq: dupOf.seq, lat: dupOf.lat, lon: dupOf.lon, createdAt: dupOf.createdAt, reporterId: dupOf.reporterId } : null, duplicates: dupCands, nearby: db.incidents.filter((x) => x.id !== i.id && !['closed','rejected','merged'].includes(x.status) && Number.isFinite(x.lat) && Number.isFinite(x.lon) && Number.isFinite(i.lat) && Number.isFinite(i.lon) && Math.hypot(x.lat - i.lat, x.lon - i.lon) < 0.01).length, dispatches: db.dispatches.filter((d) => d.incidentId === i.id) });
 });
 function setStatus(i, status, by, extra) { i.status = status; Object.assign(i, extra || {}); i.history.push({ at: now(), status, by }); }
 route('POST', '/api/incidents/:id/verify', ['officer', 'admin'], (c) => {

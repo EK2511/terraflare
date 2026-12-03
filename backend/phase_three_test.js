@@ -47,6 +47,15 @@ async function call(method, p, body, token) {
     r = await call('POST', '/incidents', { lat: 30.04, lon: 31.23, area: 'مدينة نصر', notes: 'حريق محدود' }, citizen); assert.equal(r.status, 201);
     const inc = r.data.incident.id;
 
+    // manual report without coordinates: area alone is enough, lat/lon stay null
+    r = await call('POST', '/incidents', { area: 'فيصل، شارع الملك', notes: 'دخان من عمارة' }, citizen);
+    assert.equal(r.status, 201); assert.equal(r.data.incident.lat, null); assert.equal(r.data.incident.lon, null);
+    const noCoord = r.data.incident.id;
+    // neither coordinates nor area is rejected
+    assert.equal((await call('POST', '/incidents', { notes: 'x' }, citizen)).status, 400);
+    // coordinate-free incident never breaks nearby/duplicate math
+    r = await call('GET', `/incidents/${noCoord}`, null, officer); assert.equal(r.status, 200); assert.equal(r.data.nearby, 0);
+
     // coordination requires department + plan, and a real incident
     assert.equal((await call('POST', `/agency/incidents/${inc}/coordination`, { department: 'الحماية المدنية' }, agency)).status, 400);
     assert.equal((await call('POST', '/agency/incidents/INC-NOPE/coordination', { department: 'x', plan: 'y' }, agency)).status, 404);

@@ -242,7 +242,7 @@ class OfficerIncident extends StatelessWidget {
           ['الوقت', _ago(i['createdAt'])],
           ['النوع', '${shown(i['type'])} · ${statusName(i['severity'])}'],
           ['الحالة', statusName(i['status'])],
-          ['الموقع', '${i['lat']}, ${i['lon']}'],
+          ['الموقع', i['lat'] == null ? 'غير متاح' : '${i['lat']}, ${i['lon']}'],
         ]),
         if ((i['notes'] ?? '').toString().isNotEmpty) agencyNote('ملاحظة المُبلّغ: ${i['notes']}'),
         if (nearby > 0) agencyNote('$nearby ${nearby == 1 ? 'بلاغ آخر' : 'بلاغات أخرى'} من نفس المنطقة${atts.isEmpty ? '' : ''}'),

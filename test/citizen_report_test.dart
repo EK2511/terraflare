@@ -28,10 +28,9 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenReportWizard())));
       await tester.pumpAndSettle();
       expect(find.text('تحديد الموقع'), findsWidgets);
-      final inputs = find.byType(TextField);
-      await tester.enterText(inputs.at(0), 'المعادي');
-      await tester.enterText(inputs.at(1), '29.96');
-      await tester.enterText(inputs.at(2), '31.25');
+      // Manual path: only the area field is shown; coordinate fields stay hidden.
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'المعادي');
       await tester.pumpAndSettle();
       await tester.tap(find.text('التالي'));
       await tester.pumpAndSettle();
@@ -47,11 +46,48 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(sent?['area'], 'المعادي');
-      expect(sent?['lat'], 29.96);
+      expect(sent?['lat'], isNull, reason: 'manual report carries no coordinates');
       expect(find.text('تم إرسال البلاغ'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('citizen report wizard with map/GPS coordinates: auto-filled read-only, POST carries them', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Api.token = 't';
+    Api.user = {'id': 'c', 'role': 'citizen', 'name': 'م'};
+    Map? sent;
+    Api.client = MockClient((r) async {
+      if (r.method == 'POST' && r.url.path == '/api/incidents') {
+        sent = jsonDecode(r.body) as Map;
+        return http.Response(jsonEncode({'incident': {'id': 'INC-1'}}), 201, headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{}', 200, headers: {'content-type': 'application/json'});
+    });
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenReportWizard(prefillLat: 29.96, prefillLon: 31.25))));
+    await tester.pumpAndSettle();
+    expect(find.text('29.96000'), findsOneWidget);
+    expect(find.text('31.25000'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'المعادي');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.text('تفاصيل الحريق'), findsWidgets);
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('كمّل بدون وسائط'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(sent?['lat'], 29.96);
+    expect(sent?['lon'], 31.25);
+    expect(find.text('تم إرسال البلاغ'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   analysisResultViews();
 }
 

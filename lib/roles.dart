@@ -504,7 +504,7 @@ class IncidentDetail extends StatelessWidget {
           fact('المنطقة', i['area']),
           fact('الوصف', i['notes']),
           fact('نوع الحريق', i['type']),
-          fact('الموقع', '${i['lat']}, ${i['lon']}'),
+          fact('الموقع', i['lat'] == null ? 'غير متاح' : '${i['lat']}, ${i['lon']}'),
           fact('الخطورة', statusName(i['severity'])),
           if (i['reason'] != null) fact('سبب القرار', i['reason']),
           if ((i['attachments'] as List? ?? []).isNotEmpty)
@@ -663,7 +663,7 @@ class TaskDetail extends StatelessWidget {
           fact('المنطقة', i['area']),
           fact('الحالة', statusName(state)),
           fact('وصف الحادث', i['notes']),
-          fact('الإحداثيات', '${i['lat']}, ${i['lon']}'),
+          fact('الإحداثيات', i['lat'] == null ? 'غير متاح' : '${i['lat']}, ${i['lon']}'),
         ]),
         if (next.containsKey(state))
           primary(labels[next[state]]!, () async {
