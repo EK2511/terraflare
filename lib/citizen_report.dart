@@ -946,17 +946,15 @@ class _Numbers extends StatelessWidget {
 /// Not applied to delivery: there is no live location or external push.
 /// 64-point circle of [km] around the citizen's home area (central Cairo),
 /// drawn as a map polygon so the picker visually changes the map extent.
-List<List<double>> _radiusCircle(int km, [double cLat = 30.0444, double cLon = 31.2357]) {
+List<List<double>> _radiusCircle(int km) {
+  const cLat = 30.0444, cLon = 31.2357;
   final dLat = km / 111.0;
   final dLon = km / (111.0 * math.cos(cLat * math.pi / 180));
   return [for (var i = 0; i < 64; i++) [cLat + dLat * math.sin(2 * math.pi * i / 64), cLon + dLon * math.cos(2 * math.pi * i / 64)]];
 }
 
 class CitizenAlertSettings extends StatefulWidget {
-  const CitizenAlertSettings({super.key, this.region, this.lat, this.lon});
-  /// Area the alerts are for (from the results screen); defaults to central Cairo.
-  final String? region;
-  final double? lat, lon;
+  const CitizenAlertSettings({super.key});
   @override
   State<CitizenAlertSettings> createState() => _CitizenAlertSettingsState();
 }
@@ -999,16 +997,16 @@ class _CitizenAlertSettingsState extends State<CitizenAlertSettings> {
       const Padding(padding: EdgeInsets.only(top: 8, bottom: 8), child: Text('نطاق التنبيه', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontWeight: FontWeight.w800))),
       agencyChips([for (final k in _km) '$k كم'], radius, (v) => setState(() => radius = v)),
       const SizedBox(height: 12),
-      ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(height: 200, child: RealMapTiles(polygon: _radiusCircle(_km[radius], widget.lat ?? 30.0444, widget.lon ?? 31.2357)))),
+      ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(height: 200, child: RealMapTiles(polygon: _radiusCircle(_km[radius])))),
       const SizedBox(height: 12),
-      Text('الدايرة على الخريطة بتوريك نطاق التنبيه المختار حوالين منطقتك (${widget.region ?? 'القاهرة'}). الإعدادات بتتحفظ على حسابك؛ إرسال الإشعارات الفعلي لسه غير موصول.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontSize: 12)),
+      const Text('الدايرة على الخريطة بتوريك نطاق التنبيه المختار حوالين منطقتك (القاهرة). الإعدادات بتتحفظ على حسابك؛ إرسال الإشعارات الفعلي لسه غير موصول.', textAlign: TextAlign.right, style: TextStyle(color: Tf.muted, fontSize: 12)),
     ],
     bottom: (c, _, r) => [
       primary(busy ? '...' : 'حفظ', busy ? null : () async {
         setState(() => busy = true);
         final n = Navigator.of(c);
         try {
-          await Api.call('PUT', '/me/prefs', {'prefs': {'alerts': alerts, 'evac': evac, 'sound': sound, 'radiusKm': _km[radius], if (widget.region != null) 'alertRegion': widget.region, if (widget.lat != null) 'alertLat': widget.lat, if (widget.lon != null) 'alertLon': widget.lon}});
+          await Api.call('PUT', '/me/prefs', {'prefs': {'alerts': alerts, 'evac': evac, 'sound': sound, 'radiusKm': _km[radius]}});
           if (!mounted) return;
           n.push(MaterialPageRoute<void>(builder: (ctx) => ResultScreen(ok: true, glow: true, title: 'تم الحفظ', subtitle: 'اتحفظت إعدادات التنبيهات', actionLabel: 'رجوع', onAction: () => Navigator.of(ctx).popUntil((r) => r.isFirst))));
         } on ApiError catch (e) {
@@ -1442,7 +1440,13 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
 class CitizenAnalysisResult extends StatefulWidget {
   final String region;
   final int days, view;
-  const CitizenAnalysisResult({super.key, required this.region, this.days = 30, this.view = 0});
+  /// Extra /firms/series filters (radius, sources, years, pin) so this screen counts exactly what the results screen counted.
+  final String extra;
+  /// What those filters were, shown under the count.
+  final String? scope;
+  /// The area's risk index (0-100) from the model, for the empty state.
+  final int? riskIndex;
+  const CitizenAnalysisResult({super.key, required this.region, this.days = 30, this.view = 0, this.extra = '', this.scope, this.riskIndex});
   @override
   State<CitizenAnalysisResult> createState() => _CitizenAnalysisResultState();
 }
@@ -1453,7 +1457,7 @@ class _CitizenAnalysisResultState extends State<CitizenAnalysisResult> {
   @override
   Widget build(BuildContext context) {
     const titles = ['نتائج التحليل', 'أعداد الحرائق', 'التغير عبر الزمن'];
-    return AgencyScreen(bottom: widget.view == 0 && widget.days > 0 && _emptyView ? (c, _, r) => [primary('تحليل جديد', () => Navigator.of(c).pop())] : widget.view == 2 ? (c, _, r) => [primary('الأنماط التاريخية', () => openPage(c, CitizenPatterns(region: widget.region, days: widget.days)))] : null, title: widget.view == 0 ? (_emptyView ? 'نتائج التحليل' : '${widget.region} · ${widget.days} يوم') : titles[widget.view], load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(widget.region)}&days=${widget.days}')).cast<String, dynamic>(), content: (c, d, r) {
+    return AgencyScreen(bottom: widget.view == 0 && widget.days > 0 && _emptyView ? (c, _, r) => [primary('تحليل جديد', () => Navigator.of(c).pop())] : widget.view == 2 ? (c, _, r) => [primary('الأنماط التاريخية', () => openPage(c, CitizenPatterns(region: widget.region, days: widget.days)))] : null, title: widget.view == 0 ? (_emptyView ? 'نتائج التحليل' : '${widget.region} · ${widget.days} يوم') : titles[widget.view], load: () async => (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(widget.region)}&days=${widget.days}${widget.extra}')).cast<String, dynamic>(), content: (c, d, r) {
       final total = (d['total'] as num?)?.toInt() ?? 0;
       final daily = ((d['daily'] as List?) ?? []).cast<Map>();
       final weekly = [for (final w in ((d['weekly'] as List?) ?? [])) w is Map ? ((w['count'] as num?) ?? 0) : (w as num? ?? 0)];
@@ -1470,7 +1474,14 @@ class _CitizenAnalysisResultState extends State<CitizenAnalysisResult> {
           const SizedBox(height: 22),
           const Text('مفيش حرائق مرصودة', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, fontVariations: [FontVariation('wght', 900)], color: Tf.ink)),
           const SizedBox(height: 10),
-          Text('المنطقة هادية في الفترة دي', textAlign: TextAlign.center, style: const TextStyle(color: Tf.muted, fontSize: 14)),
+          Text('مفيش رصد فعلي في ${widget.region} خلال آخر ${widget.days} يوم', textAlign: TextAlign.center, style: const TextStyle(color: Tf.muted, fontSize: 14)),
+          if (widget.scope != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(widget.scope!, textAlign: TextAlign.center, style: const TextStyle(color: Tf.muted, fontSize: 11))),
+          if (widget.riskIndex != null) ...[
+            const SizedBox(height: 14),
+            Text('مؤشر الخطر ${widget.riskIndex}/100', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _CitizenAiRegionsState.bandColor(widget.riskIndex!))),
+            const SizedBox(height: 4),
+            const Text('المؤشر توقع للـ 30 يوم الجاية من نموذج الخطر، ومش بيعتمد على الرصد الأخير', textAlign: TextAlign.center, style: TextStyle(color: Tf.muted, fontSize: 12)),
+          ],
         ];
       }
       return [
@@ -1478,21 +1489,22 @@ class _CitizenAnalysisResultState extends State<CitizenAnalysisResult> {
           _anaCard(Column(children: [
             Text('$total', style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900, color: Tf.orangeB)),
             const Text('حريق مرصود', style: TextStyle(color: Tf.muted)),
-            if (tm?['deltaPct'] != null) Text('(${((tm!['deltaPct'] as num) >= 0 ? '+' : '')}${tm['deltaPct']}%)', style: TextStyle(color: (tm['deltaPct'] as num) >= 0 ? Tf.orangeB : const Color(0xFF3DBB8A), fontWeight: FontWeight.w800)),
+            if (widget.scope != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(widget.scope!, textAlign: TextAlign.center, style: const TextStyle(color: Tf.muted, fontSize: 11))),
+            if (tm?['deltaPct'] != null) Text('(${((tm!['deltaPct'] as num) >= 0 ? '+' : '')}${tm['deltaPct']}%)', textDirection: TextDirection.ltr, style: TextStyle(color: (tm['deltaPct'] as num) >= 0 ? Tf.orangeB : const Color(0xFF3DBB8A), fontWeight: FontWeight.w800)),
           ])),
           _anaCard(MiniLineChart([for (final x in daily) (x['count'] as num)])),
           _anaCard(Column(children: [
             _anaKv('أعلى يوم', peak == null ? 'غير متاح' : '${_arDate('${peak['date']}')} (${peak['count']} حريق)'),
             _anaKv('المتوسط', '${avg.toStringAsFixed(1)}/يوم'),
           ])),
-          primary('الرسوم والمقارنة', () => openPage(c, CitizenAnalysisResult(region: widget.region, days: widget.days, view: 1))),
+          primary('الرسوم والمقارنة', () => openPage(c, CitizenAnalysisResult(region: widget.region, days: widget.days, view: 1, extra: widget.extra, scope: widget.scope, riskIndex: widget.riskIndex))),
           Padding(padding: const EdgeInsets.only(top: 2), child: Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8)]), child: Material(color: Colors.transparent, child: InkWell(borderRadius: BorderRadius.circular(16), onTap: () => _showShareSheet(c, widget.region, widget.days), child: const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('مشاركة', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, color: Tf.ink))))))),
         ],
         if (widget.view == 1) ...[
           agencyChips(['أسبوعي', 'يومي'], grain, (i) => setState(() => grain = i)),
           const SizedBox(height: 8),
           _anaCard(grain == 0 ? MiniBarChart([for (var i = 0; i < weekly.length; i++) (_weekLabel(i < weeklyFrom.length ? weeklyFrom[i] : '', i), weekly[i])]) : MiniLineChart([for (final x in daily) (x['count'] as num)])),
-          primary('التغير عبر الزمن', () => openPage(c, CitizenAnalysisResult(region: widget.region, days: widget.days, view: 2))),
+          primary('التغير عبر الزمن', () => openPage(c, CitizenAnalysisResult(region: widget.region, days: widget.days, view: 2, extra: widget.extra, scope: widget.scope, riskIndex: widget.riskIndex))),
         ],
         if (widget.view == 2) ...[
           _anaCard(MiniLineChart([for (final x in daily) (x['count'] as num)])),
@@ -1575,6 +1587,8 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
       final src = widget.sources == 'modis' ? 'MODIS' : widget.sources == 'viirs' ? 'VIIRS' : 'MODIS + VIIRS';
       await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => CitizenAiRegions(
         region: widget.region,
+        days: widget.days,
+        extra: '&radiusKm=${widget.radiusKm}&sources=${widget.sources}&years=${widget.years}${widget.lat == null ? '' : '&lat=${widget.lat}&lon=${widget.lon}'}',
         series: ser,
         summary: '$src · آخر ${widget.years} ${widget.years == 1 ? 'سنة' : 'سنين'} · ${widget.lat == null ? 'كل المنطقة' : 'نطاق ${widget.radiusKm} كم'} · رصد آخر ${widget.days} يوم',
       )));
@@ -1862,7 +1876,9 @@ class CitizenAiHow extends StatelessWidget {
 /// index, filter chips and one row per area. Numbers come from the model's p30
 /// weighted by recent activity (see /api/risk/egypt); nothing is hardcoded.
 class CitizenAiRegions extends StatefulWidget {
-  const CitizenAiRegions({super.key, this.summary, this.region, this.series});
+  const CitizenAiRegions({super.key, this.summary, this.region, this.series, this.days = 30, this.extra = ''});
+  final int days;
+  final String extra;
   /// What the wizard asked for, shown so the choices are visible on the result.
   final String? summary;
   final String? region;
@@ -1903,10 +1919,10 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
       return {'risk': risk, 'bounds': ser['bounds'], 'scope': scope, 'gov': gov ?? sel};
     },
     bottom: (c, d, r) {
-      final sb = (((d['bounds'] as Map?) ?? {})[widget.region] as List?)?.map((x) => (x as num).toDouble()).toList();
       final area = widget.region ?? 'القاهرة';
+      final mine = _rows(d).where((e) => e.$1 == area).toList();
       return [
-        primary('تفعيل تنبيهات $area', () => openPage(c, CitizenAlertSettings(region: widget.region, lat: sb == null ? null : (sb[0] + sb[1]) / 2, lon: sb == null ? null : (sb[2] + sb[3]) / 2))),
+        primary('التحليل التفصيلي لـ $area', () => openPage(c, CitizenAnalysisResult(region: area, days: widget.days, extra: widget.extra, scope: widget.summary, riskIndex: mine.isEmpty ? null : mine.first.$2))),
       ];
     },
     content: (c, d, r) {
@@ -1983,7 +1999,7 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
         Text('$total حريق مرصود', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, height: 1.2, color: Tf.ink)),
         if (total == 0)
           const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('غير متاح — مفيش رصد بالاختيارات دي', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Tf.muted)))
-        else ...[const SizedBox(height: 4), MiniLineChart(daily, height: 56)],
+        else ...[const SizedBox(height: 4), SizedBox(width: double.infinity, child: MiniLineChart(daily, height: 56))],
         const SizedBox(height: 4),
         if (widget.summary != null) Text(widget.summary!, textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Tf.muted)),
     ]);
