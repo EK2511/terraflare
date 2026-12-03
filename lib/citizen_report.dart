@@ -1282,6 +1282,42 @@ String _weekLabel(String from, int i) {
   return 'أسبوع ${i + 1}';
 }
 
+/// Bumped when a new analysis or prediction is saved so open history lists reload.
+final ValueNotifier<int> historyTick = ValueNotifier<int>(0);
+
+class _TickListener extends StatefulWidget {
+  const _TickListener(this.reload);
+  final Future<void> Function() reload;
+  @override
+  State<_TickListener> createState() => _TickListenerState();
+}
+
+class _TickListenerState extends State<_TickListener> {
+  void _on() => widget.reload();
+  @override
+  void initState() {
+    super.initState();
+    historyTick.addListener(_on);
+  }
+
+  @override
+  void dispose() {
+    historyTick.removeListener(_on);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// /firms/series filters saved on an analysis or forecast record.
+String _anaExtra(Map a) => '&radiusKm=${a['radiusKm'] ?? 5}&sources=${a['sources'] ?? 'all'}&years=${a['years'] ?? 5}${a['lat'] == null ? '' : '&lat=${a['lat']}&lon=${a['lon']}'}';
+String _anaScope(Map a) {
+  final src = a['sources'] == 'modis' ? 'MODIS' : a['sources'] == 'viirs' ? 'VIIRS' : 'MODIS + VIIRS';
+  final y = (a['years'] as num?)?.toInt() ?? 5;
+  return '$src · آخر $y ${y == 1 ? 'سنة' : 'سنين'} · ${a['lat'] == null ? 'كل المنطقة' : 'نطاق ${a['radiusKm'] ?? 5} كم'} · رصد آخر ${a['days'] ?? 30} يوم';
+}
+
 Widget _anaCard(Widget w) => Container(padding: const EdgeInsets.all(14), margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8)]), child: w);
 
 class CitizenStats extends StatelessWidget {
@@ -1292,10 +1328,11 @@ class CitizenStats extends StatelessWidget {
     try { mine = (await Api.call('GET', '/analysis/mine')).cast<String, dynamic>(); } catch (_) {}
     return {...mine, 'risk': await riskModel()};
   }, content: (c, d, r) {
-    final analyses = ((d['analyses'] as List?) ?? []).cast<Map>();
+    final analyses = ((d['analyses'] as List?) ?? []).cast<Map>().where((a) => a['kind'] != 'forecast').toList();
     final risk = (d['risk'] as Map?)?.cast<String, dynamic>();
     final top = risk == null ? <MapEntry<String, Map<String, dynamic>>>[] : topRiskRegions(risk).where((e) => e.value['p30'] != null).take(2).toList();
     return [
+      _TickListener(r),
       _anaCard(Column(children: [Text('${analyses.length}', style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900, color: Tf.orangeB)), const Text('تحليلات سابقة', style: TextStyle(color: Tf.muted))])),
       Material(
         color: Colors.transparent,
@@ -1328,7 +1365,7 @@ class CitizenStats extends StatelessWidget {
         ),
       ),
       for (final a in analyses.take(5))
-        EdgeCard('${shown(a['region'])} · آخر ${a['days'] ?? 30} يوم', subtitle: a['status'] == 'done' ? 'اكتمل' : 'قيد المعالجة', chip: a['status'] == 'done' ? 'جاهز' : 'جاري', chipColor: a['status'] == 'done' ? const Color(0xFFDDF5E8) : const Color(0xFFFEF1DB), edge: a['status'] == 'done' ? const Color(0xFF22C55E) : const Color(0xFFF59E0B), onTap: () => openPage(c, CitizenAnalysisResult(region: '${a['region']}', days: (a['days'] as num?)?.toInt() ?? 30))),
+        EdgeCard('${shown(a['region'])} · آخر ${a['days'] ?? 30} يوم', subtitle: a['status'] == 'done' ? 'اكتمل' : 'قيد المعالجة', chip: a['status'] == 'done' ? 'جاهز' : 'جاري', chipColor: a['status'] == 'done' ? const Color(0xFFDDF5E8) : const Color(0xFFFEF1DB), edge: a['status'] == 'done' ? const Color(0xFF22C55E) : const Color(0xFFF59E0B), onTap: () => openPage(c, CitizenAnalysisResult(region: '${a['region']}', days: (a['days'] as num?)?.toInt() ?? 30, extra: _anaExtra(a), scope: _anaScope(a)))),
       if (analyses.isEmpty) emptyState('لا توجد تحليلات بعد — اطلب أول تحليل لمنطقتك.'),
       primary('طلب تحليل جديد', () => openPage(c, const CitizenAnalysisWizard())),
     ];
@@ -1336,7 +1373,9 @@ class CitizenStats extends StatelessWidget {
 }
 
 class CitizenAnalysisWizard extends StatefulWidget {
-  const CitizenAnalysisWizard({super.key});
+  const CitizenAnalysisWizard({super.key, this.kind = 'analysis'});
+  /// 'analysis' = observed past fires (result: the analysis screen). 'forecast' = AI prediction (result: the risk results screen).
+  final String kind;
   @override
   State<CitizenAnalysisWizard> createState() => _CitizenAnalysisWizardState();
 }
@@ -1354,7 +1393,7 @@ class _CitizenAnalysisWizardState extends State<CitizenAnalysisWizard> {
   Future<void> _submit(double? la, double? lo) async {
     if (region == null) return;
     await Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => CitizenAnalyzing(region: region!, days: days, lat: la, lon: lo, radiusKm: radiusKm, sources: sources, years: years)));
+        builder: (_) => CitizenAnalyzing(kind: widget.kind, region: region!, days: days, lat: la, lon: lo, radiusKm: radiusKm, sources: sources, years: years)));
   }
 
   Widget _pick(String? value, List<String> items, Map<String, String> labels, ValueChanged<String?> onChanged) => Container(
@@ -1549,13 +1588,14 @@ void _showShareSheet(BuildContext context, String region, int days) {
 /// Analyzing interstitial (design r8c3): real steps while the request runs,
 /// then the dark green "report ready" screen (r8c5). No prototype shortcuts.
 class CitizenAnalyzing extends StatefulWidget {
+  final String kind;
   final String region;
   final int days;
   final double? lat, lon;
   final int radiusKm;
   final String sources;
   final int years;
-  const CitizenAnalyzing({super.key, required this.region, required this.days, this.lat, this.lon, this.radiusKm = 5, this.sources = 'all', this.years = 5});
+  const CitizenAnalyzing({super.key, this.kind = 'analysis', required this.region, required this.days, this.lat, this.lon, this.radiusKm = 5, this.sources = 'all', this.years = 5});
   @override
   State<CitizenAnalyzing> createState() => _CitizenAnalyzingState();
 }
@@ -1573,7 +1613,8 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
 
   Future<void> _run() async {
     try {
-      await Api.call('POST', '/analysis', {'region': widget.region, 'days': widget.days, 'lat': widget.lat, 'lon': widget.lon, 'radiusKm': widget.radiusKm, 'sources': widget.sources, 'years': widget.years});
+      await Api.call('POST', '/analysis', {'region': widget.region, 'days': widget.days, 'lat': widget.lat, 'lon': widget.lon, 'radiusKm': widget.radiusKm, 'sources': widget.sources, 'years': widget.years, 'kind': widget.kind});
+      historyTick.value++;
       if (!mounted) return;
       setState(() => step = 1);
       final ser = await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(widget.region)}&days=${widget.days}&radiusKm=${widget.radiusKm}&sources=${widget.sources}&years=${widget.years}${widget.lat == null ? '' : '&lat=${widget.lat}&lon=${widget.lon}'}');
@@ -1584,6 +1625,15 @@ class _CitizenAnalyzingState extends State<CitizenAnalyzing> {
       // The prediction the citizen asked for: the model's risk index per area,
       // filtered and ranked (design r9c10). The historical counts stay reachable
       // from "توقعاتي السابقة".
+      if (widget.kind != 'forecast') {
+        final rec = {'sources': widget.sources, 'years': widget.years, 'lat': widget.lat, 'lon': widget.lon, 'radiusKm': widget.radiusKm, 'days': widget.days};
+        await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => CitizenAnalysisResult(
+          region: widget.region, days: widget.days,
+          extra: '&radiusKm=${widget.radiusKm}&sources=${widget.sources}&years=${widget.years}${widget.lat == null ? '' : '&lat=${widget.lat}&lon=${widget.lon}'}',
+          scope: _anaScope(rec),
+        )));
+        return;
+      }
       final src = widget.sources == 'modis' ? 'MODIS' : widget.sources == 'viirs' ? 'VIIRS' : 'MODIS + VIIRS';
       await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => CitizenAiRegions(
         region: widget.region,
@@ -1807,7 +1857,7 @@ class CitizenAiMap extends StatelessWidget {
       return {'risk': risk, 'bounds': ser['bounds']};
     },
     bottom: (c, d, r) => [
-      primary('توقع جديد', () => openPage(c, const CitizenAnalysisWizard())),
+      primary('توقع جديد', () => openPage(c, const CitizenAnalysisWizard(kind: 'forecast'))),
       AgencyGhost('توقعاتي السابقة', () => openPage(c, const CitizenPrevious())),
       AgencyGhost('كيف بيشتغل التوقع؟', () => openPage(c, const CitizenAiHow())),
     ],
@@ -1916,13 +1966,16 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
       if (sel != null) {
         scope = <String>{if (gov != null) ...((groups[gov] as List).cast<String>()), sel, if (gov != null) gov!}.toList();
       }
-      return {'risk': risk, 'bounds': ser['bounds'], 'scope': scope, 'gov': gov ?? sel};
+      Map<String, dynamic>? picked = widget.series;
+      if (picked == null && sel != null) {
+        try { picked = (await Api.call('GET', '/firms/series?region=${Uri.encodeComponent(sel)}&days=${widget.days}${widget.extra}')).cast<String, dynamic>(); } catch (_) {}
+      }
+      return {'risk': risk, 'bounds': ser['bounds'], 'scope': scope, 'gov': gov ?? sel, 'series': picked};
     },
     bottom: (c, d, r) {
       final area = widget.region ?? 'القاهرة';
-      final mine = _rows(d).where((e) => e.$1 == area).toList();
       return [
-        primary('التحليل التفصيلي لـ $area', () => openPage(c, CitizenAnalysisResult(region: area, days: widget.days, extra: widget.extra, scope: widget.summary, riskIndex: mine.isEmpty ? null : mine.first.$2))),
+        primary('توقع الشهر الجاي لـ $area', () => openPage(c, CitizenMonthForecast(region: area, gov: '${d['gov'] ?? ''}'))),
       ];
     },
     content: (c, d, r) {
@@ -1947,7 +2000,7 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))]),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (widget.series != null) ...[_pickedBody(d), const Divider(height: 22, color: Color(0xFFEFE7DC))],
+            if (d['series'] != null) ...[_pickedBody(d), const Divider(height: 22, color: Color(0xFFEFE7DC))],
             _topBody(d),
           ]),
         ),
@@ -1982,7 +2035,7 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
 
   /// Detections for exactly what the citizen picked (area, window, years, sources, radius).
   Widget _pickedBody(Map<String, dynamic> d) {
-    final s = widget.series!;
+    final s = (d['series'] as Map).cast<String, dynamic>();
     final mine = _rows(d).where((e) => e.$1 == widget.region).toList();
     final daily = [for (final x in ((s['daily'] as List?) ?? [])) ((x as Map)['count'] as num?) ?? 0];
     final total = (s['total'] as num?)?.toInt() ?? 0;
@@ -2059,7 +2112,7 @@ class _CitizenAiRegionsState extends State<CitizenAiRegions> {
   }
 }
 
-/// Past analyses (design: توقعاتي السابقة), from the real saved list.
+/// Past AI predictions (design: توقعاتي السابقة): only records made through the prediction wizard.
 class CitizenPrevious extends StatelessWidget {
   const CitizenPrevious({super.key});
   @override
@@ -2067,9 +2120,86 @@ class CitizenPrevious extends StatelessWidget {
     title: 'توقعاتي السابقة',
     load: () async => (await Api.call('GET', '/analysis/mine')).cast<String, dynamic>(),
     content: (c, d, r) {
-      final l = ((d['analyses'] as List?) ?? []).cast<Map>();
+      final l = ((d['analyses'] as List?) ?? []).cast<Map>().where((a) => a['kind'] == 'forecast').toList();
       if (l.isEmpty) return [emptyState('مفيش توقعات سابقة لسه.')];
-      return [for (final a in l) EdgeCard('${a['region']} · ${a['days']} يوم', subtitle: _arDate('${a['at']}'.substring(0, 10)), onTap: () => openPage(c, CitizenAnalysisResult(region: '${a['region']}', days: (a['days'] as num).toInt())))];
+      return [for (final a in l) EdgeCard('${a['region']} · توقع 30 يوم', subtitle: _arDate('${a['at']}'.substring(0, 10)), onTap: () => openPage(c, CitizenAiRegions(region: '${a['region']}', days: (a['days'] as num?)?.toInt() ?? 30, extra: _anaExtra(a), summary: _anaScope(a))))];
+    },
+  );
+}
+
+String _monthOf(String ym) {
+  final m = int.tryParse(ym.length >= 7 ? ym.substring(5, 7) : '') ?? 0;
+  return m >= 1 && m <= 12 ? _arMonths[m - 1] : ym;
+}
+
+/// Month-ahead count forecast for the area from the trained count model
+/// (/firms/forecast): expected detections this month and next, with the last
+/// six real months beside them. Falls back to the governorate, then all Egypt,
+/// when the model has no row for the exact area, and says which one it used.
+class CitizenMonthForecast extends StatelessWidget {
+  final String region, gov;
+  const CitizenMonthForecast({super.key, required this.region, this.gov = ''});
+  @override
+  Widget build(BuildContext context) => AgencyScreen(
+    title: 'توقع الشهر الجاي',
+    load: () async {
+      for (final r in <String>{region, if (gov.isNotEmpty) gov, 'كل مصر'}) {
+        try {
+          final f = (await Api.call('GET', '/firms/forecast?region=${Uri.encodeQueryComponent(r)}')).cast<String, dynamic>();
+          return {'f': f, 'used': r};
+        } on ApiError catch (e) {
+          if (e.code != 404) rethrow;
+        }
+      }
+      return {'f': null, 'used': region};
+    },
+    content: (c, d, r) {
+      final f = (d['f'] as Map?)?.cast<String, dynamic>();
+      if (f == null) return [emptyState('غير متاح — التوقع الشهري مش موجود للمنطقة دي.')];
+      final used = '${d['used']}';
+      final next = (f['nextMonth'] as Map).cast<String, dynamic>();
+      final cur = (f['thisMonth'] as Map).cast<String, dynamic>();
+      final hist = ((f['history'] as List?) ?? []).cast<Map>().where((h) => h['count'] != null).toList();
+      final trend = '${f['trend']}';
+      final delta = (f['deltaPct'] as num?)?.toInt();
+      final tLabel = trend == 'rising' ? 'في زيادة' : trend == 'falling' ? 'في نزول' : 'ثابت تقريبًا';
+      final tColor = trend == 'rising' ? const Color(0xFFE5483C) : trend == 'falling' ? const Color(0xFF2FCB8F) : Tf.muted;
+      final pn = (next['predicted'] as num).toInt();
+      final avgN = (next['histAvg'] as num?)?.toInt();
+      final through = '${f['basis']?['dataThrough'] ?? ''}';
+      final soFar = through.length >= 7 && through.substring(0, 7).compareTo('${cur['ym']}') >= 0 ? (cur['soFar'] as num?)?.toInt() : null;
+      return [
+        _anaCard(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text('${next['label']} · الشهر الجاي', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.muted))),
+            Text(used, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Tf.ink)),
+          ]),
+          const SizedBox(height: 6),
+          Center(child: Text('$pn', style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w900, height: 1.1, color: Tf.orangeB))),
+          const Center(child: Text('حريق متوقع رصده', style: TextStyle(color: Tf.muted))),
+          const SizedBox(height: 6),
+          Center(child: Text(delta == null ? tLabel : '$tLabel (${delta >= 0 ? '+' : ''}$delta%) عن الشهر ده', textDirection: TextDirection.rtl, style: TextStyle(fontWeight: FontWeight.w800, color: tColor))),
+          if (used != region) Padding(padding: const EdgeInsets.only(top: 6), child: Center(child: Text('التوقع الشهري متاح على مستوى $used مش $region', style: const TextStyle(fontSize: 11, color: Tf.muted)))),
+        ])),
+        _anaCard(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('آخر 6 شهور والتوقع', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Tf.muted)),
+          const SizedBox(height: 8),
+          MiniBarChart([
+            for (final h in hist) (_monthOf('${h['ym']}'), (h['count'] as num)),
+            ('${cur['label']}*', (cur['predicted'] as num)),
+            ('${next['label']}*', next['predicted'] as num),
+          ], height: 130),
+          const SizedBox(height: 4),
+          const Text('* توقع', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, color: Tf.muted)),
+        ])),
+        _anaCard(Column(children: [
+          _anaKv('المتوسط التاريخي لشهر ${next['label']}', avgN == null ? 'غير متاح' : '$avgN حريق'),
+          const Divider(height: 1, color: Color(0xFFF0EAE0)),
+          _anaKv('الشهر الحالي (${cur['label']}) لحد دلوقتي', soFar == null ? 'غير متاح' : '$soFar من ${cur['predicted']} متوقع'),
+          const Divider(height: 1, color: Color(0xFFF0EAE0)),
+          _anaKv('احتمال نشاط فوق الطبيعي', '${next['probAbove']}%'),
+        ])),
+      ];
     },
   );
 }

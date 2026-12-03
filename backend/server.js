@@ -1188,7 +1188,8 @@ route('POST','/api/analysis',['citizen'],(c)=>{
   const radiusKm=[1,5,10,25].includes(Number(c.body.radiusKm))?Number(c.body.radiusKm):null;
   const sources=['all','modis','viirs'].includes(String(c.body.sources||''))?String(c.body.sources):'all';
   const years=[1,3,5].includes(Number(c.body.years))?Number(c.body.years):5;
-  const x={id:id('AN'),userId:c.user.id,region,days,lat,lon,radiusKm,sources,years,at:now(),status:'done'};
+  const kind=c.body.kind==='forecast'?'forecast':'analysis';
+  const x={id:id('AN'),userId:c.user.id,region,days,lat,lon,radiusKm,sources,years,kind,at:now(),status:'done'};
   db.analyses=db.analyses||[];db.analyses.unshift(x);save();send(c.res,201,{analysis:x});
 });
 route('GET','/api/analysis/mine',['citizen'],(c)=>send(c.res,200,{analyses:(db.analyses||[]).filter((a)=>a.userId===c.user.id)}));

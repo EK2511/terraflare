@@ -224,7 +224,7 @@ void analysisResultViews() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenAnalyzing(region: 'المعادي', days: 30))));
+    await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenAnalyzing(kind: 'forecast', region: 'المعادي', days: 30))));
     await tester.pump();
     expect(find.text('جاري التحليل'), findsOneWidget);
     expect(find.text('جلب بيانات الأقمار'), findsOneWidget);
@@ -233,5 +233,36 @@ void analysisResultViews() {
     await tester.pumpAndSettle();
     expect(posted, isTrue);
     expect(find.textContaining('توقع الحرائق'), findsWidgets, reason: 'submit lands on the prediction results, not the old analysis');
+  });
+
+  testWidgets('analysis request lands on the analysis result, not the prediction', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Api.token = 't';
+    Api.user = {'id': 'c', 'role': 'citizen', 'name': 'م'};
+    var posted = false;
+    Api.client = MockClient((r) async {
+      if (r.method == 'POST' && r.url.path == '/api/analysis') posted = true;
+      if (r.url.path == '/api/risk/egypt') {
+        return http.Response(jsonEncode({'regions': {'المعادي': {'p30': .999, 'score': 84, 'level': 'مرتفع'}}}), 200, headers: {'content-type': 'application/json'});
+      }
+      if (r.url.path == '/api/firms/series') {
+        return http.Response(jsonEncode({'bounds': {'المعادي': [29.93, 29.99, 31.24, 31.30]}}), 200, headers: {'content-type': 'application/json'});
+      }
+      return http.Response(jsonEncode({'analysis': {'id': 'AN-1'}, 'total': 0, 'daily': [], 'weekly': []}), r.method == 'POST' ? 201 : 200, headers: {'content-type': 'application/json'});
+    });
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenAnalyzing(region: 'المعادي', days: 30))));
+    await tester.pump();
+    expect(find.text('جاري التحليل'), findsOneWidget);
+    expect(find.text('جلب بيانات الأقمار'), findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    expect(posted, isTrue);
+    expect(find.text('مفيش حرائق مرصودة'), findsOneWidget, reason: 'analysis kind lands on the analysis result');
+    expect(find.textContaining('أعلى المناطق'), findsNothing);
   });
 }
