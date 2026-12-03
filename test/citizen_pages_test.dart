@@ -53,13 +53,14 @@ void main() {
         if (p == '/api/analysis/mine') body = {'analyses': []};
         if (p == '/api/firms/series') body = {'regions': ['المعادي'], 'bounds': {'المعادي': [29.93, 29.99, 31.24, 31.30], 'القاهرة': [29.94, 30.36, 31.20, 31.47]}, 'groups': {'القاهرة': ['المعادي']}};
         if (p == '/api/me') body = {'user': {'id': 'c', 'name': 'م', 'prefs': {}}};
+        if (p == '/api/risk/egypt') body = {'regions': {'المعادي': {'p30': .999, 'score': 84, 'level': 'مرتفع'}, 'حلوان': {'p30': 1.0, 'score': 82, 'level': 'مرتفع'}, 'مدينة نصر': {'p30': 1.0, 'score': 37, 'level': 'مرتفع'}, 'القاهرة': {'p30': .98, 'score': 66, 'level': 'مرتفع'}}};
         return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
       });
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final pages = <Widget>[const CitizenHome(), const CitizenMyReports(), const CitizenTrack(id: 'i'), const CitizenAlerts(), const CitizenSafety(), const CitizenAlertSettings(), CitizenAccount(onLogout: () async {}), const CitizenStats()];
+      final pages = <Widget>[const CitizenHome(), const CitizenMyReports(), const CitizenTrack(id: 'i'), const CitizenAlerts(), const CitizenSafety(), const CitizenAlertSettings(), CitizenAccount(onLogout: () async {}), const CitizenStats(), const CitizenAiRegions(), const CitizenAiHow(), const CitizenAiMap()];
       await tester.pumpWidget(const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: CitizenStats())));
       await tester.pumpAndSettle();
       expect(find.text('طلب تحليل جديد'), findsOneWidget);
